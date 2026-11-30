@@ -45,7 +45,7 @@ The screen has a header, a problem band of two rows while the link fails, a navi
 
 Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view.
 
-Until a session is attached, the right side shows `No session attached`, a line on how to attach one, and `t opens a local shell · ? shortcuts`. No shell starts by itself.
+Until a session is attached, the right side shows `No session attached`, a status line, and `t opens a local shell · ? shortcuts`. The status line tells how to attach a session. When the list has no sessions, it gives the same state as the list instead: `Reading sessions…` until the first read ends, `No sessions read.` after a failed read, or `The session list is empty.` No shell starts by itself.
 
 ### Header
 

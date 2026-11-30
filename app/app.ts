@@ -4729,16 +4729,20 @@ export class App {
   }
   /** Explain the empty right pane: how to attach a session. */
   drawEmptyState() {
-    const rows = this.sessionRows().length;
+    // Without rows, the pane names the same state as the list: reading, failed, or empty.
+    const status = this.sessionRows().length
+      ? "Select a session and press enter to attach it here."
+      : this.sources.sessions.failure
+        ? "No sessions read."
+        : this.sessionsRead
+          ? "The session list is empty."
+          : this.options.spawn === false
+            ? "No sessions read."
+            : "Reading sessions…";
     this.emptyState.content = styled([
       { text: "No session attached", tone: "title" },
       { text: "\n\n", tone: "value" },
-      {
-        text: rows
-          ? "Select a session and press enter to attach it here."
-          : "The session list is empty.",
-        tone: "dim",
-      },
+      { text: status, tone: "dim" },
       { text: "\n", tone: "value" },
       {
         text: this.signInExpired()

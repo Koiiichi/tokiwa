@@ -432,3 +432,40 @@ test("when the visible view's transport ends, the arrow keys move in the session
     await t.dispose();
   }
 }, 15000);
+
+test("the empty pane says the sessions are read until the first read ends", async () => {
+  const t = await createTestRenderer({ width: 100, height: 30 });
+  let answer: (text: string) => void = () => {};
+  const backend = new BackendClient(
+    "/fixture/tokiwa",
+    () => new Promise<string>((resolve) => (answer = resolve)),
+  );
+  const app = new App(t.renderer, { backend });
+  try {
+    await pause();
+    await t.renderOnce();
+    let frame = t.captureCharFrame();
+    expect(frame).toContain("No session attached");
+    expect(frame.split("Reading sessions…").length - 1).toBe(2);
+    expect(frame).not.toContain("The session list is empty.");
+    answer(JSON.stringify({ sessions: [] }));
+    await pause();
+    await t.renderOnce();
+    frame = t.captureCharFrame();
+    expect(frame).not.toContain("Reading sessions…");
+    expect(frame).toContain("The session list is empty.");
+  } finally {
+    await t.dispose();
+  }
+});
+
+test("the empty pane names a failed first read of the sessions", async () => {
+  const { t } = await landing(100, 30, true);
+  try {
+    const frame = t.captureCharFrame();
+    expect(frame).not.toContain("The session list is empty.");
+    expect(frame).toContain("No sessions read.");
+  } finally {
+    await t.dispose();
+  }
+});
