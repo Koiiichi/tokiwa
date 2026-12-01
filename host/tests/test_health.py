@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from collections import namedtuple
@@ -189,6 +190,9 @@ class CollectTests(unittest.TestCase):
         self.assertIsNone(workbench["cpu_quota_cores"])
         self.assertIsNone(workbench["memory_max_bytes"])
         self.assertIsNone(workbench["tasks_max"])
+        # The host is then the ceiling: its CPUs and its memory.
+        self.assertEqual(workbench["host_cores"], os.cpu_count())
+        self.assertEqual(workbench["host_memory_bytes"], 1048576 * 1024)
 
     def test_a_group_without_the_cpu_controller_has_no_quota(self):
         # systemd leaves the cpu controller off for a group with no CPU quota or weight, so cpu.max is absent.

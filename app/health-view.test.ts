@@ -283,6 +283,38 @@ test("the view lists the sections in order with aligned label rows", () => {
   expect(new Set(starts).size).toBe(1);
 });
 
+test("without a quota or a limit, CPU and memory show their share of the host", () => {
+  const unlimited = (extra: object) =>
+    fixtureModel({
+      sample: {
+        ...fixtureSample,
+        host: {
+          ...fixtureSample.host!,
+          workbench: {
+            unit: "cloud-workbench.service",
+            cpu_used_cores: 2.2,
+            cpu_quota_cores: null,
+            memory_bytes: 8.3 * 1024 ** 3,
+            memory_max_bytes: null,
+            tasks: 346,
+            tasks_max: 34778,
+            ...extra,
+          },
+        },
+      },
+    });
+  const all = text(healthLines(unlimited({ host_cores: 8, host_memory_bytes: 30.8 * 1024 ** 3 }), 96));
+  expect(all).toContain("28% of 8 cores");
+  expect(all).toContain("8.3 of 30.8 GiB");
+  expect(all).toContain("346 of 34778");
+  expect(all).not.toContain("(no");
+  // An older host reports no ceiling: the amount stands alone.
+  const older = text(healthLines(unlimited({}), 96));
+  expect(older).toContain("2.2 cores");
+  expect(older).toContain("8.3 GiB");
+  expect(older).not.toContain("(no");
+});
+
 /** The rows of the Spend section, without its title. */
 const spendRows = (lines: Span[][]) => {
   const start = lines.findIndex((line) => line[0]?.text === "Spend");

@@ -63,6 +63,9 @@ export interface HostUsage {
     memory_max_bytes: number | null;
     tasks: number;
     tasks_max: number | null;
+    /** The host's CPUs and memory: the ceiling when the workbench has no quota or limit. Older hosts omit them. */
+    host_cores?: number;
+    host_memory_bytes?: number;
   }>;
   storage: ({ label: string; path: string } & Part<{
     total_bytes: number;
