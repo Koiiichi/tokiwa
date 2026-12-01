@@ -112,6 +112,9 @@ def workbench_limits(path, cores):
         "memory_max_bytes": limit((path / "memory.max").read_text()),
         "tasks": int((path / "pids.current").read_text()),
         "tasks_max": limit((path / "pids.max").read_text()),
+        # Without a quota or a limit, the host is the ceiling of the workbench.
+        "host_cores": os.cpu_count(),
+        "host_memory_bytes": memory_values((PROC / "meminfo").read_text())["MemTotal"],
     }
 
 

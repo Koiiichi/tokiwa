@@ -716,11 +716,12 @@ function limits(m: HealthViewModel): Row[] {
     const w = host.workbench;
     if (failure(w)) throw new Error(failure(w));
     if (!w || !("unit" in w)) throw new Error("no workbench reading");
-    const cpu = w.cpu_quota_cores
-      ? (100 * w.cpu_used_cores) / w.cpu_quota_cores
-      : undefined;
-    const memory = w.memory_max_bytes
-      ? (100 * w.memory_bytes) / w.memory_max_bytes
+    // Without a quota or a limit, the workbench can use the whole host.
+    const cpuCeiling = w.cpu_quota_cores ?? w.host_cores;
+    const memoryCeiling = w.memory_max_bytes ?? w.host_memory_bytes;
+    const cpu = cpuCeiling ? (100 * w.cpu_used_cores) / cpuCeiling : undefined;
+    const memory = memoryCeiling
+      ? (100 * w.memory_bytes) / memoryCeiling
       : undefined;
     const tasks = w.tasks_max ? (100 * w.tasks) / w.tasks_max : undefined;
     return [
@@ -730,8 +731,8 @@ function limits(m: HealthViewModel): Row[] {
         percent: cpu,
         value:
           cpu === undefined
-            ? `${w.cpu_used_cores.toFixed(1)} cores (no quota)`
-            : `${Math.round(cpu)}% of ${cores(w.cpu_quota_cores!)} cores`,
+            ? `${w.cpu_used_cores.toFixed(1)} cores`
+            : `${Math.round(cpu)}% of ${cores(cpuCeiling!)} cores`,
       },
       {
         kind: "bar",
@@ -740,8 +741,8 @@ function limits(m: HealthViewModel): Row[] {
         tone: "memory",
         value:
           memory === undefined
-            ? `${gib(w.memory_bytes)} GiB (no limit)`
-            : `${gib(w.memory_bytes)} of ${gib(w.memory_max_bytes!)} GiB`,
+            ? `${gib(w.memory_bytes)} GiB`
+            : `${gib(w.memory_bytes)} of ${gib(memoryCeiling!)} GiB`,
       },
       {
         kind: "bar",
@@ -749,7 +750,7 @@ function limits(m: HealthViewModel): Row[] {
         percent: tasks,
         value:
           tasks === undefined
-            ? `${w.tasks} (no limit)`
+            ? `${w.tasks}`
             : `${w.tasks} of ${w.tasks_max}`,
       },
     ];
