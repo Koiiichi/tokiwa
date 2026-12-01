@@ -50,6 +50,15 @@ def limit(text):
     return None if value == "max" else int(value)
 
 
+def cpu_max(path):
+    """Return the group's cpu.max. systemd enables the cpu controller only for a group that sets a CPU quota or
+    weight; without the controller the file is absent and the group has no quota."""
+    try:
+        return (path / "cpu.max").read_text()
+    except FileNotFoundError:
+        return "max 100000"
+
+
 def quota_cores(text):
     quota, period = text.split()
     return None if quota == "max" else int(quota) / int(period)
@@ -98,7 +107,7 @@ def workbench_limits(path, cores):
     return {
         "unit": "cloud-workbench.service",
         "cpu_used_cores": cores,
-        "cpu_quota_cores": quota_cores((path / "cpu.max").read_text()),
+        "cpu_quota_cores": quota_cores(cpu_max(path)),
         "memory_bytes": memory_in_use(path),
         "memory_max_bytes": limit((path / "memory.max").read_text()),
         "tasks": int((path / "pids.current").read_text()),
@@ -376,7 +385,7 @@ def collect():
                     usage["workbench"] = workbench_limits(path, cores)
                 except (OSError, ValueError) as exc:
                     usage["workbench"] = {"error": type(exc).__name__}
-            quota, period = (path / "cpu.max").read_text().split()
+            quota, period = cpu_max(path).split()
             cap = "unlimited" if quota == "max" else f"{int(quota) / int(period):g}"
             rows.append([label + " CPU", f"{cores:.2f} / {cap} cores"])
             # Each reading runs in its own iteration, so that an unreadable task count keeps the RAM row.
