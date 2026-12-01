@@ -14,6 +14,9 @@ DISKS = [
     ("State disk", "/srv/development/state"),
     ("Cache disk", "/srv/development/cache"),
 ]
+# Disks that a host can add later. Each one shows only while it is mounted,
+# so a host without it shows no error row.
+OPTIONAL_DISKS = [("Overflow disk", "/srv/development/overflow")]
 # The host publishes this file when it tracks backup and disk levels. Without it, no row shows.
 STORAGE_STATUS = "/var/lib/agent-platform-public/storage-status.json"
 SCRATCH_STALE_HOURS = 36
@@ -341,7 +344,8 @@ def collect():
         except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError) as exc:
             usage["network"] = {"error": type(exc).__name__}
     disks = {}
-    for label, directory in DISKS:
+    mounted = [disk for disk in OPTIONAL_DISKS if os.path.ismount(disk[1])]
+    for label, directory in DISKS + mounted:
         try:
             disk = shutil.disk_usage(directory)
             host.append([label, gib(disk.free) + " free / " + gib(disk.total)])
@@ -360,7 +364,8 @@ def collect():
                 "error": type(exc).__name__,
             }
     host.extend(storage_status_rows())
-    usage["storage"] = [disks[key] for key in ("State disk", "Cache disk", "Root disk")]
+    order = ["State disk", "Cache disk", *(label for label, _ in mounted), "Root disk"]
+    usage["storage"] = [disks[key] for key in order]
     for label, (path, initial, started) in groups.items():
         try:
             current = pairs((path / "cpu.stat").read_text())
