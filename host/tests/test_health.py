@@ -122,6 +122,23 @@ class CollectTests(unittest.TestCase):
         ):
             return health.collect()
 
+    def test_a_mounted_optional_disk_adds_a_row_and_a_bar(self):
+        mounted = {"/srv/development/overflow"}
+        with mock.patch.object(health.os.path, "ismount", lambda path: path in mounted):
+            sample = self.collect()
+        self.assertEqual(
+            [disk["label"] for disk in sample["host"]["storage"]],
+            ["State disk", "Cache disk", "Overflow disk", "Root disk"],
+        )
+        self.assertEqual(sample["host"]["storage"][2]["path"], "/srv/development/overflow")
+        self.assertEqual(dict(sample["rows"])["Overflow disk"], "55.0 GiB free / 100.0 GiB")
+
+    def test_an_optional_disk_that_is_not_mounted_shows_nothing(self):
+        with mock.patch.object(health.os.path, "ismount", lambda path: False):
+            sample = self.collect()
+        self.assertNotIn("Overflow disk", dict(sample["rows"]))
+        self.assertNotIn("Overflow disk", [d["label"] for d in sample["host"]["storage"]])
+
     def test_existing_fields_remain_for_older_readers(self):
         sample = self.collect()
         self.assertEqual(
