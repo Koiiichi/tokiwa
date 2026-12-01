@@ -206,7 +206,8 @@ PY
  if [[ ! -f $user/user.slice.d/tokiwa.conf ]] || ! cmp -s units/user-containers.conf "$user/user.slice.d/tokiwa.conf"; then
   run install -o cloud-containers -g cloud-containers -m 0644 units/user-containers.conf "$user/user.slice.d/tokiwa.conf"
  fi
- [[ ! -e $user/containers.slice ]] || run rm -f "$user/containers.slice"
+ # An engine that started with an earlier daemon.json keeps its containers in containers.slice until its next start,
+ # so that slice and its limits stay.
  [[ -L $user/default.target.wants/docker.service ]] || run ln -s ../docker.service "$user/default.target.wants/docker.service"
  # The engine reaches the workbench folder; its container root (1049575) reads it.
  run setfacl -m u:2200:--x "$workspaces"
