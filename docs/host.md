@@ -27,7 +27,7 @@ The host is the EC2 instance with Ubuntu 24.04 that keeps the sessions: one syst
 │                                                       ▼                  │
 │  ┌─ user@2200.service  (with --with-docker; cloud-containers) ─────────┐ │
 │  │ docker.service (user unit) → rootlesskit → dockerd                  │ │
-│  │ containers in containers.slice (user unit)                          │ │
+│  │ containers in user.slice of the user manager                        │ │
 │  │ socket /run/user/2200/docker-api/docker.sock                        │ │
 │  └─────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -49,15 +49,15 @@ The helper, [`terminal-session.sh`](../host/terminal-session.sh), runs outside t
 | `NoNewPrivileges` | `yes` | No process can gain privileges. `sudo` and other setuid programs do not work in a session. `CapabilityBoundingSet=` (empty) and `RestrictSUIDSGID=yes` add to this. |
 | `Restart` | `no` | systemd does not start the service again after it stops. |
 | `KillMode` | `control-group` | When the service stops, systemd stops every process in its cgroup, also processes that detached from their session. |
-| `OOMPolicy` | `continue` | When the sessions together reach `MemoryMax` and the kernel cannot free enough memory, it ends one process. When that process is not the tmux server, the service and the other sessions keep running. When it is the tmux server, the service stops, and every session ends. With the systemd default, `stop`, the kill of any process stops the whole service. |
+| `OOMPolicy` | `continue` | When the host runs out of memory, the kernel ends one process. When that process is not the tmux server, the service and the other sessions keep running. When it is the tmux server, the service stops, and every session ends. With the systemd default, `stop`, the kill of any process stops the whole service. |
 
 Other settings of the unit:
 
 | Setting | Value | Effect |
 | --- | --- | --- |
 | `Requires`, `After` (Docker drop-in) | `user@2200.service`, `cloud-workbench-docker-wait.service` | With `--with-docker`, `cloud-workbench.service.d/docker.conf` starts the user manager of the engine first, waits until the engine's socket exists, and binds the socket's folder read-only into the sandbox. The bind holds the folder, not the file, because the engine makes a new socket file at each start. |
-| `MemoryMax`, `MemorySwapMax`, `CPUQuota`, `TasksMax` | `8G`, `0`, `300%`, `512` | Limits for all sessions together. `agent-sessions.slice` and `agent.slice` add outer limits. |
-| `TemporaryFileSystem` | `/tmp` and `/var/tmp`, 256M each | Each is a private tmpfs. Its contents go when the service stops. |
+| Resource limits | none | The sessions use the host freely: Linux shares CPU and memory between them, and systemd's default task limit (15% of the kernel's thread limit) applies. `agent-sessions.slice` and `agent.slice` set no limits either. Only the container engine is limited (see [The rootless Docker engine](#the-rootless-docker-engine)). |
+| `TemporaryFileSystem` | `/tmp` and `/var/tmp` | Each is a private tmpfs with the kernel's default size. Its contents go when the service stops. |
 | `InaccessiblePaths` | `/run/docker.sock`, `/var/run/docker.sock`, `/var/lib/agent-platform` | Sessions cannot reach a root Docker engine or host records, when the host has them. |
 | `RuntimeDirectory`, `RuntimeDirectoryMode` | `cloud-workbench`, `0700` | `/run/cloud-workbench` holds the tmux socket and the engine socket. |
 | `UMask` | `0077` | Files that sessions create are private to `agent-workspace` by default. |
@@ -111,13 +111,11 @@ systemctl start cloud-workbench.service
 | `needrestart.conf` | `/etc/needrestart/conf.d/tokiwa.conf` | 0644 | Stops `needrestart` restarting `cloud-workbench.service`. Ubuntu runs `needrestart` after each package change, also an automatic update, and a restart of the service ends every session. |
 | `rootless-metadata.nft` | `/opt/agent-platform/rootless/rootless-metadata.nft` | 0644 | Blocks the instance metadata addresses for the engine user. `/etc/nftables.conf` includes it. |
 | `units/cloud-workbench.service` | `/etc/systemd/system/cloud-workbench.service` | 0644 | The service of the tmux server. |
-| `units/user-2200.slice` | `/etc/systemd/system/user-2200.slice` | 0644 | Limits of the engine user: `8G` memory, `300%` CPU, 2048 tasks. |
-| `units/user-slice-limits.conf` | `/etc/systemd/system/user-2200.slice.d/50-tokiwa-limits.conf` | 0644 | Sets `TasksMax=2048` for this user only. |
-| `units/user-manager.conf` | `/etc/systemd/system/user@2200.service.d/cloud-containers.conf` | 0644 | Puts the user manager in `user-2200.slice`, binds it to `nftables.service` and delegates the cgroup controllers. |
+| `units/user-2200.slice` | `/etc/systemd/system/user-2200.slice` | 0644 | The slice of the engine user. It sets no limits. |
+| `units/user-manager.conf` | `/etc/systemd/system/user@2200.service.d/cloud-containers.conf` | 0644 | Puts the user manager in `user-2200.slice`, binds it to `nftables.service` and delegates the cgroup controllers. Its limit, `MemoryMax=50%` with no swap, is the engine's one memory limit: the engine and its containers together get at most half of RAM, so untrusted test containers cannot take the sessions' memory. |
 | `units/cloud-workbench-docker-wait.service` | `/etc/systemd/system/cloud-workbench-docker-wait.service` | 0644 | Waits up to 60 seconds for the engine's socket. At boot the socket appears a few seconds after the user manager starts, and the bind of a missing socket stops `cloud-workbench.service` from starting. |
-| `units/agent-containers.slice` | `/etc/systemd/system/agent-containers.slice` | 0644 | A slice with container limits. No unit in this repository runs in it. |
 | `units/docker.service` | `/srv/development/cache/rootless-home/.config/systemd/user/docker.service` | `cloud-containers`, 0644 | The user unit of the rootless engine. A link in `default.target.wants/` starts it with the user manager. |
-| `units/containers.slice` | `/srv/development/cache/rootless-home/.config/systemd/user/containers.slice` | `cloud-containers`, 0644 | The slice of the engine's containers: `6G` memory, no swap, 1024 tasks. |
+| `units/user-containers.conf` | `/srv/development/cache/rootless-home/.config/systemd/user/user.slice.d/tokiwa.conf` | `cloud-containers`, 0644 | The task limit of the engine's containers, `TasksMax=14%`. |
 
 The installer also makes these paths:
 
@@ -167,7 +165,7 @@ The engine runs as `cloud-containers` (UID and GID 2200), with the subordinate I
 | Network | `slirp4netns`, with host loopback disabled |
 | Socket | `/run/user/2200/docker-api/docker.sock`. `ExecStartPre` makes the folder, and `ExecStartPost` gives UID 2100 access to the folder and the socket with ACLs. |
 | Socket in a session | `/run/cloud-workbench/docker-api/docker.sock` (`DOCKER_HOST`), through a read-only bind of the folder. An engine restart makes a new socket file, and sessions see it without a workbench restart. |
-| Containers | In `containers.slice` of the user manager (`cgroup-parent`), with lower limits than the user manager. Containers that use all of their 1024 tasks or `6G` cannot stop `dockerd`, `containerd` and the shims, which stay in `docker.service` (`TasksMax=1024`). |
+| Containers | In `user.slice` of the user manager, the engine's default parent. Their task limit, 14% of the kernel's thread limit, is lower than the user manager's 15%, so containers that use all of their tasks leave tasks for `dockerd`, `containerd` and the shims in `docker.service`. Each container keeps the limits that its compose file or `docker run` gives. |
 | Data root | `/srv/development/cache/rootless-engine/data`, on the 24 GiB image |
 | Storage driver, cgroup driver | `overlay2`, `systemd` |
 | Logs | `local` driver, 10 MB per file, 3 files |
@@ -429,7 +427,7 @@ The helper records each control action after it succeeds: `create`, `end`, `rena
 
 The command list names the commands that a local agent may run on the host with `tokiwa run` or `tokiwa_run` (see [Run a listed command](agents.md#run-a-listed-command)). It is `/etc/tokiwa/commands.json`, owned by root, mode 0644: a session can read it and cannot change it. Only the owner edits it, from a root shell (`tokiwa admin`). No tool, no MCP call and no session adds or widens an entry. The installer creates `{"entries": {}}` when the file is absent and never replaces it. The runner reads the list at each call, and a list or an entry that breaks a rule refuses the call with `Nothing was run.`
 
-The runner, [`tokiwa-run.py`](../host/tokiwa-run.py), runs as root through Run Command and is the only place that checks an entry and its values. It never runs free shell text: it passes `argv` as a list to `systemd-run`, so no value is split or given to a shell. It writes each `$` in `argv` as `$$`, so systemd never expands a value. The program runs as `agent-workspace`, in its own unit `tokiwa-run-ID.service` in `agent-sessions.slice`, with the limits of `cloud-workbench.service`: `ProtectSystem=strict`, `NoNewPrivileges=yes`, `ProtectHome=yes`, `PrivateDevices=yes`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, an empty `CapabilityBoundingSet`, `UMask=0077`, `TasksMax=512`, `MemoryMax=8G` and `MemorySwapMax=0`, and a private `/tmp`. A run gets no Docker engine: the unit hides `/run/docker.sock`, `/var/run/docker.sock` and `/var/lib/agent-platform`, and `ProtectHome` also hides `/run/user`, which holds the socket of the rootless engine.
+The runner, [`tokiwa-run.py`](../host/tokiwa-run.py), runs as root through Run Command and is the only place that checks an entry and its values. It never runs free shell text: it passes `argv` as a list to `systemd-run`, so no value is split or given to a shell. It writes each `$` in `argv` as `$$`, so systemd never expands a value. The program runs as `agent-workspace`, in its own unit `tokiwa-run-ID.service` in `agent-sessions.slice`, with the protections of `cloud-workbench.service`: `ProtectSystem=strict`, `NoNewPrivileges=yes`, `ProtectHome=yes`, `PrivateDevices=yes`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, an empty `CapabilityBoundingSet` and `UMask=0077`, and a private `/tmp`. Like the sessions, a run has no resource limits of its own. A run gets no Docker engine: the unit hides `/run/docker.sock`, `/var/run/docker.sock` and `/var/lib/agent-platform`, and `ProtectHome` also hides `/run/user`, which holds the socket of the rootless engine.
 
 | Key | Meaning |
 | --- | --- |
@@ -453,7 +451,7 @@ The kinds of argument:
 
 `PATH` is `/usr/local/bin:/usr/bin:/bin`, and no variable from the caller reaches the unit. The runner reads `secrets.env` without following links, and requires a regular file owned by the workbench user. It writes the named values to a root-only file (`/srv/development/cache/tokiwa-runs/ID.env`, mode 0600) that the unit loads as its `EnvironmentFile`, and never through `--setenv`, because `systemctl show` prints a unit's `Environment` to every user. It refuses a secret name that a loader, a library or a shell relies on: names that start with `LD_`, `MALLOC_`, `OPENSSL_`, `PYTHON`, `SYSTEMD_`, `TOKIWA_`, `TMUX` or `LISTEN_`, and names such as `PATH`, `HOME`, `SHELL`, `PWD`, `GLIBC_TUNABLES`, `TZ`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. The full set is `RESERVED_PREFIXES` and `RESERVED_NAMES` in `tokiwa-run.py`. The unit's root hook that records the end starts with an empty environment (`env -i`) and reads the result from systemd, but the loader of `/usr/bin/env` still reads the unit's environment, so these names stay refused.
 
-A run folder `/srv/development/cache/tokiwa-runs/ID/` is owned by root, mode 0755, and holds `call.json`, `output` (root, mode 0600) and `end.json`. Only `ID/tree` and `ID/tree/work` belong to `agent-workspace` (mode 0700): the program runs in `ID/tree/work`, the run's `work` folder. At the end of a `cwd: worktree` run, git removes the worktree with its `work` folder, and root then removes `ID/tree` only when it is empty, because a link in a folder that `agent-workspace` controls can point outside it. The runner deletes run folders older than 14 days at the start of each call. At most 4 runs are active at one time, and a start has one 12-second deadline.
+A run folder `/srv/development/cache/tokiwa-runs/ID/` is owned by root, mode 0755, and holds `call.json`, `output` (root, mode 0600) and `end.json`. Only `ID/tree` and `ID/tree/work` belong to `agent-workspace` (mode 0700): the program runs in `ID/tree/work`, the run's `work` folder. At the end of a `cwd: worktree` run, git removes the worktree with its `work` folder, and root then removes `ID/tree` only when it is empty, because a link in a folder that `agent-workspace` controls can point outside it. The runner deletes run folders older than 14 days at the start of each call. A start has one 12-second deadline.
 
 A run executes as `agent-workspace`, the same user as the sessions. So it can reach the model sign-ins and the saved secrets through the processes of the sessions, for example through `/proc`, also with `home: none`: that mode hides `/srv/development/private` only from a read by path. List only commands that you would run in a session yourself. The `home` and `secrets` keys limit what the environment hands to the program and which private paths it can reach by name; they do not make it a sandbox against code that the entry runs. Run Command history keeps the entry name and each argument value in plain base64: use `pattern` and `choice` for ordinary values, and name a secret in `secrets`, never in an argument.
 

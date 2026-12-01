@@ -84,7 +84,7 @@ On the host, each command runs as `sudo -n runuser -u agent-workspace -- env TOK
 | Socket | `/run/cloud-workbench/tmux.sock`, in a runtime folder of mode 0700 |
 | Working directory | `/srv/development/state/workspaces/workbench` |
 | Writable paths | The workbench folder, the workbench home, the peermesh folder |
-| Limits | `MemoryMax=8G`, `MemorySwapMax=0`, `CPUQuota=300%`, `TasksMax=512` |
+| Limits | None; the systemd default task limit applies |
 | Restart | `Restart=no`; `KillMode=control-group`, so a stop ends every session |
 | Environment | `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DOCKER_HOST`, `PATH` and others; see the unit file |
 

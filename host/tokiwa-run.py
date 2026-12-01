@@ -36,7 +36,6 @@ TRUST_ROOT = Path("/")
 USER = "agent-workspace"
 SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 PAGE_BYTES = 15000
-MAX_RUNNING = 4
 KEEP_SECONDS = 14 * 86400
 WAIT_SECONDS = 8
 # Well inside the 30 seconds that Run Command gives a call.
@@ -96,7 +95,7 @@ EXITED = ("success", "exit-code")
 # The ExecMainCode of a program that exited (CLD_EXITED). After any other code, ExecMainStatus is
 # the number of the signal that ended the program.
 CLD_EXITED = "1"
-# The limits of cloud-workbench.service, for each run unit and each git unit. ProtectHome also
+# The protections of cloud-workbench.service, for each run unit and each git unit. ProtectHome also
 # hides /run/user, so a run has no Docker engine.
 SANDBOX = (
     "NoNewPrivileges=yes",
@@ -109,9 +108,6 @@ SANDBOX = (
     "RestrictSUIDSGID=yes",
     "CapabilityBoundingSet=",
     "UMask=0077",
-    "TasksMax=512",
-    "MemoryMax=8G",
-    "MemorySwapMax=0",
     "InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/var/lib/agent-platform",
 )
 VIA_PATTERN = r"^(cli|mcp|app)$"
@@ -611,25 +607,6 @@ def environment_line(name, value):
     return f'{name}="{escaped}"\n'
 
 
-def count_active(timeout):
-    listed = command(
-        [
-            "systemctl",
-            "list-units",
-            "tokiwa-run-*",
-            "--no-legend",
-            "--plain",
-            "--state=activating,active,deactivating",
-        ],
-        timeout,
-    )
-    if listed.returncode == TIMED_OUT:
-        raise Refused("The call ran out of time.")
-    if listed.returncode:
-        raise Refused("The active runs could not be counted.")
-    return len([line for line in listed.stdout.splitlines() if line.strip()])
-
-
 def prune(now):
     for path in RUNS.iterdir():
         name = path.name.removesuffix(".env")
@@ -699,11 +676,8 @@ def start(name, values, via, actor, now=None):
         resolve_clone(name, entry, filled)
         writable = resolve_writable(name, entry, filled)
         RUNS.mkdir(parents=True, exist_ok=True, mode=0o755)
-        # Held until systemd-run returns, so that two calls cannot both pass the count before
-        # either unit is listed.
+        # Held until systemd-run returns, so that one start at a time prunes and creates run folders.
         lock = lock_runs(deadline)
-        if count_active(time_left(deadline)) >= MAX_RUNNING:
-            raise Refused(f"{MAX_RUNNING} runs are active, the most at one time.")
         prune(now)
         while True:
             run_id = new_id(now)

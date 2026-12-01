@@ -321,9 +321,6 @@ SANDBOX = [
     "RestrictSUIDSGID=yes",
     "CapabilityBoundingSet=",
     "UMask=0077",
-    "TasksMax=512",
-    "MemoryMax=8G",
-    "MemorySwapMax=0",
     "InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/var/lib/agent-platform",
 ]
 
@@ -861,13 +858,7 @@ class Runs(unittest.TestCase):
             self.owners, [(tree / "work", "agent-workspace"), (tree, "agent-workspace")]
         )
         self.assertIs(self.lock_free_during_start, False)
-        self.assertIn(
-            [
-                "systemctl", "list-units", "tokiwa-run-*", "--no-legend", "--plain",
-                "--state=activating,active,deactivating",
-            ],
-            self.calls,
-        )
+        self.assertFalse([argv for argv in self.calls if argv[:2] == ["systemctl", "list-units"]])
 
     def test_a_unit_that_could_not_start_is_failed(self):
         self.start_code = 1
@@ -886,16 +877,14 @@ class Runs(unittest.TestCase):
         self.assertTrue(line["refused"].endswith("Nothing was run."))
         self.assertFalse(self.calls_to("systemd-run"))
 
-    def test_fifth_run_is_refused(self):
+    def test_a_fifth_run_starts(self):
+        # The runner sets no count of runs; Linux shares the host between them.
         self.units = "".join(
             f"tokiwa-run-20261112T18300{n}-7f3a.service loaded active running x\n"
             for n in range(4)
         )
-        with self.assertRaises(run.Refused) as caught:
-            self.start()
-        self.assertIn("4", str(caught.exception))
-        self.assertFalse(self.calls_to("systemd-run"))
-        self.assertEqual(self.run_ids(), [])
+        self.start()
+        self.assertTrue(self.calls_to("systemd-run"))
 
     def test_unknown_commit_is_refused(self):
         self.use_fake_clock()
@@ -1170,12 +1159,11 @@ class Runs(unittest.TestCase):
         self.start("test-at", {"repo": "repo-a", "commit": "1a2b3c4"})
         steps = {}
         for argv, timeout in zip(self.calls, self.timeouts):
-            word = next(w for w in ("list-units", "cat-file", "add", "systemd-run",
-                                    "is-active") if w in argv)
+            word = next(w for w in ("cat-file", "add", "systemd-run", "is-active") if w in argv)
             steps[word] = timeout
         self.assertEqual(
             steps,
-            {"list-units": 12, "cat-file": 12, "add": 7, "systemd-run": 7, "is-active": 20},
+            {"cat-file": 12, "add": 7, "systemd-run": 7, "is-active": 20},
         )
         limits = [
             item for argv in self.calls for item in argv if item.startswith("--property=Runtime")

@@ -428,6 +428,17 @@ esac
         # Run Command keeps its parameters and output in the account, so a value never goes there.
         self.assertNotIn('send-command', calls)
 
+    def test_each_remote_command_resets_the_oom_score(self):
+        # The host protects its SSM agent from the OOM killer; the commands that it starts must not keep that score.
+        self.run_cli_in_terminal('secret', 'API_KEY')
+        self.assertEqual(self.run_cli('create', 'lead', '--dir', '/w/proj', '--run', 'echo hi').returncode, 0)
+        remote = [line for line in (self.home / 'calls').read_text().splitlines()
+                  if 'send-command' in line or 'start-session' in line]
+        self.assertTrue(any('start-session' in line for line in remote))
+        self.assertTrue(any('send-command' in line for line in remote))
+        for line in remote:
+            self.assertIn('echo 0 2>/dev/null >/proc/self/oom_score_adj; ', line)
+
     def test_secret_turns_local_echo_off_before_the_session_and_restores_it(self):
         # The plugin turns echo off only after it starts; a paste before that would show locally.
         code, _, local_modes = self.run_cli_in_terminal('secret', 'API_KEY')

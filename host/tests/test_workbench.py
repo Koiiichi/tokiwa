@@ -63,12 +63,13 @@ class NativeEngineContract(unittest.TestCase):
         manager = (ROOT / 'units/user-manager.conf').read_text()
         self.assertIn('Slice=user-2200.slice\n', manager)
         self.assertIn('Delegate=cpu cpuset io memory pids\n', manager)
-        self.assertIn('MemoryMax=8G\n', manager)
-        self.assertIn('CPUQuota=300%\n', manager)
+        self.assertIn('MemoryMax=50%\n', manager)
+        self.assertNotIn('CPUQuota', manager)
+        self.assertNotIn('TasksMax', manager)
         self.assertIn('Requires=user-2200.slice\n', manager)
         self.assertIn('nftables.service user-2200.slice\n', manager)
         discovery = (ROOT / 'units/user-2200.slice').read_text()
-        self.assertIn('CPUWeight=100\n', discovery)
+        self.assertNotIn('[Slice]', discovery)
         self.assertIn('StopWhenUnneeded=yes\n', discovery)
         self.assertNotIn('ExecStart', discovery)
         self.assertIn('user-2200.slice', (ROOT / 'install.sh').read_text())
@@ -97,17 +98,23 @@ class SocketVisibility(unittest.TestCase):
         self.assertEqual(json.loads((ROOT / 'daemon.json').read_text())['hosts'], ['unix:///run/user/2200/docker-api/docker.sock'])
 
 
-class ContainerLimits(unittest.TestCase):
-    def test_containers_have_lower_limits_than_the_engine_user(self):
-        daemon = json.loads((ROOT / 'daemon.json').read_text())
-        self.assertEqual(daemon['cgroup-parent'], 'containers.slice')
-        containers = (ROOT / 'units/containers.slice').read_text()
-        self.assertIn('TasksMax=1024\n', containers)
-        self.assertIn('MemoryMax=6G\n', containers)
-        self.assertIn('MemorySwapMax=0\n', containers)
-        for unit in ('user-2200.slice', 'user-slice-limits.conf', 'user-manager.conf'):
-            self.assertIn('TasksMax=2048\n', (ROOT / 'units' / unit).read_text())
-        self.assertIn('units/containers.slice "$user/containers.slice"', (ROOT / 'install.sh').read_text())
+class ResourceLimits(unittest.TestCase):
+    def test_containers_leave_tasks_for_the_engine(self):
+        # The engine's default parent for containers is user.slice of its user manager.
+        self.assertNotIn('cgroup-parent', json.loads((ROOT / 'daemon.json').read_text()))
+        containers = (ROOT / 'units/user-containers.conf').read_text()
+        self.assertIn('[Slice]\nTasksMax=14%\n', containers)
+        install = (ROOT / 'install.sh').read_text()
+        self.assertIn('units/user-containers.conf "$user/user.slice.d/tokiwa.conf"', install)
+        self.assertNotIn('TasksMax', (ROOT / 'units/docker.service').read_text())
+
+    def test_trusted_units_keep_the_systemd_defaults(self):
+        for unit in ('agent.slice', 'agent-sessions.slice', 'cloud-workbench.service', 'user-2200.slice'):
+            text = (ROOT / 'units' / unit).read_text()
+            for key in ('MemoryMax', 'MemoryHigh', 'CPUQuota', 'CPUWeight', 'TasksMax', 'size='):
+                self.assertNotIn(key, text, unit)
+        for old in ('containers.slice', 'agent-containers.slice', 'user-slice-limits.conf'):
+            self.assertFalse((ROOT / 'units' / old).exists(), old)
 
 if __name__ == '__main__':
     unittest.main()

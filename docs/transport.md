@@ -236,6 +236,8 @@ The card measures the path to the AWS endpoint. It does not measure an open tran
 
 The recorded bytes are the raw PTY output, before `beforeTmux`. They hold the session text.
 
+Each command that the launcher sends to the host through Run Command or Session Manager first sets its own OOM score back to the default (`echo 0 2>/dev/null >/proc/self/oom_score_adj`). A host can protect its SSM agent from the kernel's OOM killer, and a command that the agent starts inherits that score; the reset keeps the launcher's commands ordinary candidates.
+
 ## Test
 
 From `app/`, run the transport tests:

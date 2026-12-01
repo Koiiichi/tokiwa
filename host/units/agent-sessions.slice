@@ -1,5 +1,2 @@
-[Slice]
-MemoryMax=16G
-MemorySwapMax=0
-CPUQuota=400%
-TasksMax=1024
+[Unit]
+Description=Tokiwa agent sessions

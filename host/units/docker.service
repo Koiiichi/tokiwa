@@ -22,6 +22,5 @@ TimeoutStopSec=90
 Delegate=yes
 KillMode=mixed
 LimitNOFILE=1048576
-TasksMax=1024
 [Install]
 WantedBy=default.target
