@@ -190,21 +190,23 @@ PY
  place 0755 dockerd-rootless.sh "$rootless/dockerd-rootless.sh"
  place 0644 daemon.json "$rootless/daemon.json"
  place 0644 rootless-metadata.nft "$rootless/rootless-metadata.nft"
- for unit in user-2200.slice agent-containers.slice cloud-workbench-docker-wait.service; do place 0644 "units/$unit" "$units/$unit"; done
- place 0644 units/user-slice-limits.conf "$units/user-2200.slice.d/50-tokiwa-limits.conf"
+ for unit in user-2200.slice cloud-workbench-docker-wait.service; do place 0644 "units/$unit" "$units/$unit"; done
+ # Earlier versions installed these limits.
+ for old in "$units/agent-containers.slice" "$units/user-2200.slice.d/50-tokiwa-limits.conf"; do [[ ! -e $old ]] || run rm -f "$old"; done
  place 0644 units/user-manager.conf "$units/user@2200.service.d/cloud-containers.conf"
  place 0644 units/cloud-workbench-docker.conf "$units/cloud-workbench.service.d/docker.conf"
  # The engine's user unit. Each folder of its path belongs to cloud-containers.
  user=/srv/development/cache/rootless-home/.config/systemd/user
- for folder in "${user%/systemd/user}" "${user%/user}" "$user" "$user/default.target.wants"; do
+ for folder in "${user%/systemd/user}" "${user%/user}" "$user" "$user/default.target.wants" "$user/user.slice.d"; do
   dir cloud-containers cloud-containers 700 "$folder"
  done
  if [[ ! -f $user/docker.service ]] || ! cmp -s units/docker.service "$user/docker.service"; then
   run install -o cloud-containers -g cloud-containers -m 0644 units/docker.service "$user/docker.service"
  fi
- if [[ ! -f $user/containers.slice ]] || ! cmp -s units/containers.slice "$user/containers.slice"; then
-  run install -o cloud-containers -g cloud-containers -m 0644 units/containers.slice "$user/containers.slice"
+ if [[ ! -f $user/user.slice.d/tokiwa.conf ]] || ! cmp -s units/user-containers.conf "$user/user.slice.d/tokiwa.conf"; then
+  run install -o cloud-containers -g cloud-containers -m 0644 units/user-containers.conf "$user/user.slice.d/tokiwa.conf"
  fi
+ [[ ! -e $user/containers.slice ]] || run rm -f "$user/containers.slice"
  [[ -L $user/default.target.wants/docker.service ]] || run ln -s ../docker.service "$user/default.target.wants/docker.service"
  # The engine reaches the workbench folder; its container root (1049575) reads it.
  run setfacl -m u:2200:--x "$workspaces"

@@ -573,6 +573,9 @@ via=${TOKIWA_VIA:-cli}
 # The caller may also name itself, for example an orchestrator's session; a malformed name is left out.
 actor=${TOKIWA_ACTOR:-}
 [[ $actor =~ ^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$ ]] || actor=
+# The host protects its SSM agent from the OOM killer, and the commands that the agent starts inherit that
+# score. Each remote command sets its own score back to the default.
+oom_reset='echo 0 >/proc/self/oom_score_adj 2>/dev/null; '
 helper="sudo -n runuser -u agent-workspace -- env TOKIWA_QUIET=1 TOKIWA_VIA=$via${actor:+ TOKIWA_ACTOR=$actor} /opt/agent-platform/rootless/terminal-session.sh"
 case "$mode" in
  list) mode=sessions ;;
@@ -632,7 +635,7 @@ if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot |
  # Submit command line $1 to Run Command and wait for its end. Sets id and status.
  submit() {
   local parameters
-  parameters=$(python3 -c 'import json,sys; print(json.dumps({"commands":[sys.argv[1]],"executionTimeout":[sys.argv[2]]}))' "$1" "${exec_timeout:-30}")
+  parameters=$(python3 -c 'import json,sys; print(json.dumps({"commands":[sys.argv[1]],"executionTimeout":[sys.argv[2]]}))' "$oom_reset$1" "${exec_timeout:-30}")
   id=$(aws_call ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --parameters "$parameters" --query Command.CommandId --output text) || fail 'The host check could not be submitted.'
   status=Pending
   local attempt
@@ -1064,7 +1067,7 @@ else
  remote="$remote || { printf 'The terminal connection ended with an error. Run tokiwa status.\\n' >&2; exit 1; }"
  note 'Tokiwa · connecting to development terminal…\n' >&2
 fi
-parameters=$(python3 -c 'import json,sys; print(json.dumps({"command":[sys.argv[1]]}))' "$remote")
+parameters=$(python3 -c 'import json,sys; print(json.dumps({"command":[sys.argv[1]]}))' "$oom_reset$remote")
 # A dropped connection leaves the remote terminal modes on in the local terminal, for example mouse
 # reporting. Restore the local line settings and turn those modes off after every session.
 local_tty=$(stty -g)

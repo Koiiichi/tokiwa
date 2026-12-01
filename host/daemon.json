@@ -3,7 +3,6 @@
   "exec-root": "/run/user/2200/docker-exec",
   "storage-driver": "overlay2",
   "exec-opts": ["native.cgroupdriver=systemd"],
-  "cgroup-parent": "containers.slice",
   "hosts": ["unix:///run/user/2200/docker-api/docker.sock"],
   "log-driver": "local",
   "log-opts": {"max-size": "10m", "max-file": "3"},
