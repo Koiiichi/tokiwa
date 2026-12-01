@@ -190,6 +190,13 @@ class CollectTests(unittest.TestCase):
         self.assertIsNone(workbench["memory_max_bytes"])
         self.assertIsNone(workbench["tasks_max"])
 
+    def test_a_group_without_the_cpu_controller_has_no_quota(self):
+        # systemd leaves the cpu controller off for a group with no CPU quota or weight, so cpu.max is absent.
+        (self.group / "cpu.max").unlink()
+        sample = self.collect()
+        self.assertIsNone(sample["host"]["workbench"]["cpu_quota_cores"])
+        self.assertTrue(dict(sample["rows"])["Workbench CPU"].endswith("/ unlimited cores"))
+
     def test_host_reports_uptime_storage_and_network(self):
         host = self.collect()["host"]
         self.assertEqual(host["uptime_seconds"], 273600.25)
