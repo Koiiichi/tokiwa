@@ -95,7 +95,7 @@ class CollectTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def collect(self):
+    def collect(self, mounted=()):
         slept = []
 
         def advance(seconds):
@@ -109,6 +109,8 @@ class CollectTests(unittest.TestCase):
 
         with (
             mock.patch.object(health, "PROC", self.proc),
+            # The machine that runs the tests can have an optional disk mounted.
+            mock.patch.object(health.os.path, "ismount", lambda path: path in mounted),
             mock.patch.object(health, "unit", lambda name: ("active", self.group)),
             mock.patch.object(health.time, "sleep", advance),
             mock.patch.object(
@@ -123,9 +125,7 @@ class CollectTests(unittest.TestCase):
             return health.collect()
 
     def test_a_mounted_optional_disk_adds_a_row_and_a_bar(self):
-        mounted = {"/srv/development/overflow"}
-        with mock.patch.object(health.os.path, "ismount", lambda path: path in mounted):
-            sample = self.collect()
+        sample = self.collect(mounted={"/srv/development/overflow"})
         self.assertEqual(
             [disk["label"] for disk in sample["host"]["storage"]],
             ["State disk", "Cache disk", "Overflow disk", "Root disk"],
@@ -134,8 +134,7 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(dict(sample["rows"])["Overflow disk"], "55.0 GiB free / 100.0 GiB")
 
     def test_an_optional_disk_that_is_not_mounted_shows_nothing(self):
-        with mock.patch.object(health.os.path, "ismount", lambda path: False):
-            sample = self.collect()
+        sample = self.collect()
         self.assertNotIn("Overflow disk", dict(sample["rows"]))
         self.assertNotIn("Overflow disk", [d["label"] for d in sample["host"]["storage"]])
 
