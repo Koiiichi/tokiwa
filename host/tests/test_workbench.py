@@ -1,4 +1,5 @@
 """Keep provider configuration inside the independent private workbench home."""
+import json
 from pathlib import Path
 import unittest
 import subprocess
@@ -80,15 +81,33 @@ class SocketVisibility(unittest.TestCase):
         self.assertIn('ProtectHome=yes\n', source)
         # The base unit has no Docker; the drop-in of --with-docker adds only the read-only socket.
         self.assertNotIn('docker.sock:', source)
-        self.assertIn('BindReadOnlyPaths=/run/user/2200/docker.sock:/run/cloud-workbench/docker.sock\n', docker)
+        # The bind holds the socket's folder, so a new socket file after an engine restart stays visible.
+        self.assertIn('BindReadOnlyPaths=/run/user/2200/docker-api:/run/cloud-workbench/docker-api\n', docker)
         # At boot the socket appears after the user manager starts: the service waits for it.
         self.assertIn('After=user@2200.service cloud-workbench-docker-wait.service\n', docker)
         wait = (ROOT / 'units/cloud-workbench-docker-wait.service').read_text()
-        self.assertIn('[ -S /run/user/2200/docker.sock ]', wait)
+        self.assertIn('[ -S /run/user/2200/docker-api/docker.sock ]', wait)
         self.assertIn('InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock', source)
         self.assertNotIn('BindPaths=', source)
-        self.assertIn('Environment=DOCKER_HOST=unix:///run/cloud-workbench/docker.sock\n', docker)
-        self.assertIn('export DOCKER_HOST=unix:///run/cloud-workbench/docker.sock\n', (ROOT / 'compose/lib.sh').read_text())
+        self.assertIn('Environment=DOCKER_HOST=unix:///run/cloud-workbench/docker-api/docker.sock\n', docker)
+        self.assertIn('export DOCKER_HOST=unix:///run/cloud-workbench/docker-api/docker.sock\n', (ROOT / 'compose/lib.sh').read_text())
+        engine = (ROOT / 'units/docker.service').read_text()
+        self.assertIn('ExecStartPre=/usr/bin/install -d -m 0700 %t/docker-api\n', engine)
+        self.assertIn('ExecStartPost=/usr/bin/setfacl -m u:2100:rw %t/docker-api/docker.sock\n', engine)
+        self.assertEqual(json.loads((ROOT / 'daemon.json').read_text())['hosts'], ['unix:///run/user/2200/docker-api/docker.sock'])
+
+
+class ContainerLimits(unittest.TestCase):
+    def test_containers_have_lower_limits_than_the_engine_user(self):
+        daemon = json.loads((ROOT / 'daemon.json').read_text())
+        self.assertEqual(daemon['cgroup-parent'], 'containers.slice')
+        containers = (ROOT / 'units/containers.slice').read_text()
+        self.assertIn('TasksMax=1024\n', containers)
+        self.assertIn('MemoryMax=6G\n', containers)
+        self.assertIn('MemorySwapMax=0\n', containers)
+        for unit in ('user-2200.slice', 'user-slice-limits.conf', 'user-manager.conf'):
+            self.assertIn('TasksMax=2048\n', (ROOT / 'units' / unit).read_text())
+        self.assertIn('units/containers.slice "$user/containers.slice"', (ROOT / 'install.sh').read_text())
 
 if __name__ == '__main__':
     unittest.main()

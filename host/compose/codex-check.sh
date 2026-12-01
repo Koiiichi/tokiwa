@@ -2,7 +2,7 @@
 # Run inside the Codex sandbox with the approved workbench profile.
 source "$(dirname "$0")/lib.sh"
 [[ $(id -u) == 2100 ]]
-[[ $DOCKER_HOST == unix:///run/cloud-workbench/docker.sock ]]
+[[ $DOCKER_HOST == unix:///run/cloud-workbench/docker-api/docker.sock ]]
 docker info --format '{{.SecurityOptions}} {{.CgroupDriver}} {{.CgroupVersion}}'
 "${dc[@]}" ps
 "${dc[@]}" exec -T -e TEST_MODE=read app python /app/integration.py

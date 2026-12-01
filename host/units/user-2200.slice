@@ -8,4 +8,4 @@ TasksAccounting=yes
 MemoryMax=8G
 MemorySwapMax=0
 CPUQuota=300%
-TasksMax=1024
+TasksMax=2048

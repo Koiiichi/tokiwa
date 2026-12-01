@@ -23,11 +23,12 @@ The host is the EC2 instance with Ubuntu 24.04 that keeps the sessions: one syst
 │  ║ bash                bash → claude, codex    bash → docker compose   ║ │
 │  ║                                                    │                ║ │
 │  ╚════════════════════════════════════════════════════│════════════════╝ │
-│                       /run/cloud-workbench/docker.sock│(read-only bind)  │
+│            /run/cloud-workbench/docker-api/docker.sock│(read-only bind)  │
 │                                                       ▼                  │
 │  ┌─ user@2200.service  (with --with-docker; cloud-containers) ─────────┐ │
-│  │ docker.service (user unit) → rootlesskit → dockerd → containers     │ │
-│  │ socket /run/user/2200/docker.sock                                   │ │
+│  │ docker.service (user unit) → rootlesskit → dockerd                  │ │
+│  │ containers in containers.slice (user unit)                          │ │
+│  │ socket /run/user/2200/docker-api/docker.sock                        │ │
 │  └─────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -54,7 +55,7 @@ Other settings of the unit:
 
 | Setting | Value | Effect |
 | --- | --- | --- |
-| `Requires`, `After` (Docker drop-in) | `user@2200.service`, `cloud-workbench-docker-wait.service` | With `--with-docker`, `cloud-workbench.service.d/docker.conf` starts the user manager of the engine first, waits until the engine's socket exists, and binds the socket read-only into the sandbox. |
+| `Requires`, `After` (Docker drop-in) | `user@2200.service`, `cloud-workbench-docker-wait.service` | With `--with-docker`, `cloud-workbench.service.d/docker.conf` starts the user manager of the engine first, waits until the engine's socket exists, and binds the socket's folder read-only into the sandbox. The bind holds the folder, not the file, because the engine makes a new socket file at each start. |
 | `MemoryMax`, `MemorySwapMax`, `CPUQuota`, `TasksMax` | `8G`, `0`, `300%`, `512` | Limits for all sessions together. `agent-sessions.slice` and `agent.slice` add outer limits. |
 | `TemporaryFileSystem` | `/tmp` and `/var/tmp`, 256M each | Each is a private tmpfs. Its contents go when the service stops. |
 | `InaccessiblePaths` | `/run/docker.sock`, `/var/run/docker.sock`, `/var/lib/agent-platform` | Sessions cannot reach a root Docker engine or host records, when the host has them. |
@@ -110,12 +111,13 @@ systemctl start cloud-workbench.service
 | `needrestart.conf` | `/etc/needrestart/conf.d/tokiwa.conf` | 0644 | Stops `needrestart` restarting `cloud-workbench.service`. Ubuntu runs `needrestart` after each package change, also an automatic update, and a restart of the service ends every session. |
 | `rootless-metadata.nft` | `/opt/agent-platform/rootless/rootless-metadata.nft` | 0644 | Blocks the instance metadata addresses for the engine user. `/etc/nftables.conf` includes it. |
 | `units/cloud-workbench.service` | `/etc/systemd/system/cloud-workbench.service` | 0644 | The service of the tmux server. |
-| `units/user-2200.slice` | `/etc/systemd/system/user-2200.slice` | 0644 | Limits of the engine user: `8G` memory, `300%` CPU, 1024 tasks. |
-| `units/user-slice-limits.conf` | `/etc/systemd/system/user-2200.slice.d/50-tokiwa-limits.conf` | 0644 | Sets `TasksMax=1024` for this user only. |
+| `units/user-2200.slice` | `/etc/systemd/system/user-2200.slice` | 0644 | Limits of the engine user: `8G` memory, `300%` CPU, 2048 tasks. |
+| `units/user-slice-limits.conf` | `/etc/systemd/system/user-2200.slice.d/50-tokiwa-limits.conf` | 0644 | Sets `TasksMax=2048` for this user only. |
 | `units/user-manager.conf` | `/etc/systemd/system/user@2200.service.d/cloud-containers.conf` | 0644 | Puts the user manager in `user-2200.slice`, binds it to `nftables.service` and delegates the cgroup controllers. |
 | `units/cloud-workbench-docker-wait.service` | `/etc/systemd/system/cloud-workbench-docker-wait.service` | 0644 | Waits up to 60 seconds for the engine's socket. At boot the socket appears a few seconds after the user manager starts, and the bind of a missing socket stops `cloud-workbench.service` from starting. |
 | `units/agent-containers.slice` | `/etc/systemd/system/agent-containers.slice` | 0644 | A slice with container limits. No unit in this repository runs in it. |
 | `units/docker.service` | `/srv/development/cache/rootless-home/.config/systemd/user/docker.service` | `cloud-containers`, 0644 | The user unit of the rootless engine. A link in `default.target.wants/` starts it with the user manager. |
+| `units/containers.slice` | `/srv/development/cache/rootless-home/.config/systemd/user/containers.slice` | `cloud-containers`, 0644 | The slice of the engine's containers: `6G` memory, no swap, 1024 tasks. |
 
 The installer also makes these paths:
 
@@ -161,8 +163,9 @@ The engine runs as `cloud-containers` (UID and GID 2200), with the subordinate I
 | --- | --- |
 | User unit | `docker.service`: `dockerd-rootless.sh --config-file=/opt/agent-platform/rootless/daemon.json` |
 | Network | `slirp4netns`, with host loopback disabled |
-| Socket | `/run/user/2200/docker.sock`. `ExecStartPost` gives UID 2100 access with ACLs. |
-| Socket in a session | `/run/cloud-workbench/docker.sock` (`DOCKER_HOST`) |
+| Socket | `/run/user/2200/docker-api/docker.sock`. `ExecStartPre` makes the folder, and `ExecStartPost` gives UID 2100 access to the folder and the socket with ACLs. |
+| Socket in a session | `/run/cloud-workbench/docker-api/docker.sock` (`DOCKER_HOST`), through a read-only bind of the folder. An engine restart makes a new socket file, and sessions see it without a workbench restart. |
+| Containers | In `containers.slice` of the user manager (`cgroup-parent`), with lower limits than the user manager. Containers that use all of their 1024 tasks or `6G` cannot stop `dockerd`, `containerd` and the shims, which stay in `docker.service` (`TasksMax=1024`). |
 | Data root | `/srv/development/cache/rootless-engine/data`, on the 24 GiB image |
 | Storage driver, cgroup driver | `overlay2`, `systemd` |
 | Logs | `local` driver, 10 MB per file, 3 files |

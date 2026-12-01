@@ -202,6 +202,9 @@ PY
  if [[ ! -f $user/docker.service ]] || ! cmp -s units/docker.service "$user/docker.service"; then
   run install -o cloud-containers -g cloud-containers -m 0644 units/docker.service "$user/docker.service"
  fi
+ if [[ ! -f $user/containers.slice ]] || ! cmp -s units/containers.slice "$user/containers.slice"; then
+  run install -o cloud-containers -g cloud-containers -m 0644 units/containers.slice "$user/containers.slice"
+ fi
  [[ -L $user/default.target.wants/docker.service ]] || run ln -s ../docker.service "$user/default.target.wants/docker.service"
  # The engine reaches the workbench folder; its container root (1049575) reads it.
  run setfacl -m u:2200:--x "$workspaces"

@@ -8,4 +8,4 @@ After=user@2200.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'for i in $(seq 60); do [ -S /run/user/2200/docker.sock ] && exit 0; sleep 1; done; echo "The rootless Docker socket did not appear in 60 seconds." >&2; exit 1'
+ExecStart=/bin/sh -c 'for i in $(seq 60); do [ -S /run/user/2200/docker-api/docker.sock ] && exit 0; sleep 1; done; echo "The rootless Docker socket did not appear in 60 seconds." >&2; exit 1'

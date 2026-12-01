@@ -1,0 +1,9 @@
+# The containers of the rootless engine run in this slice of its user manager, through cgroup-parent in
+# daemon.json. Its limits are lower than those of the user manager, so containers that use all their tasks or
+# memory cannot stop the engine, containerd and the shims, which stay in docker.service.
+[Unit]
+Description=Containers of the rootless Docker engine
+[Slice]
+MemoryMax=6G
+MemorySwapMax=0
+TasksMax=1024
