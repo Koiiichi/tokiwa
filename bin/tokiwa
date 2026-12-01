@@ -575,7 +575,7 @@ actor=${TOKIWA_ACTOR:-}
 [[ $actor =~ ^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$ ]] || actor=
 # The host protects its SSM agent from the OOM killer, and the commands that the agent starts inherit that
 # score. Each remote command sets its own score back to the default.
-oom_reset='echo 0 >/proc/self/oom_score_adj 2>/dev/null; '
+oom_reset='echo 0 2>/dev/null >/proc/self/oom_score_adj; '
 helper="sudo -n runuser -u agent-workspace -- env TOKIWA_QUIET=1 TOKIWA_VIA=$via${actor:+ TOKIWA_ACTOR=$actor} /opt/agent-platform/rootless/terminal-session.sh"
 case "$mode" in
  list) mode=sessions ;;

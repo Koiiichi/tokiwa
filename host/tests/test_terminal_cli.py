@@ -437,7 +437,7 @@ esac
         self.assertTrue(any('start-session' in line for line in remote))
         self.assertTrue(any('send-command' in line for line in remote))
         for line in remote:
-            self.assertIn('echo 0 >/proc/self/oom_score_adj 2>/dev/null; ', line)
+            self.assertIn('echo 0 2>/dev/null >/proc/self/oom_score_adj; ', line)
 
     def test_secret_turns_local_echo_off_before_the_session_and_restores_it(self):
         # The plugin turns echo off only after it starts; a paste before that would show locally.
