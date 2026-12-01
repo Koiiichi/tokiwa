@@ -42,7 +42,7 @@ The helper, [`terminal-session.sh`](../host/terminal-session.sh), runs outside t
 | Setting | Value | Effect |
 | --- | --- | --- |
 | `User`, `Group` | `agent-workspace` (UID 2100) | The tmux server and every session run as this unprivileged user. |
-| `Environment` | `HOME=/srv/development/private/homes/workbench`, `CLAUDE_CONFIG_DIR=/srv/development/private/homes/workbench/.claude`, `CODEX_HOME=/srv/development/private/homes/workbench/.codex`, `PEERMESH_HOME=/srv/development/private/peermesh`, `DOCKER_HOST=unix:///run/cloud-workbench/docker.sock`, `DISABLE_AUTOUPDATER=1`, `PATH=/usr/local/bin:/usr/bin:/bin` | The tmux server starts with this environment, and new sessions inherit it. Claude Code, Codex and PeerMesh keep their files in the private home, and `docker` reaches the rootless engine. |
+| `Environment` | `HOME=/srv/development/private/homes/workbench`, `CLAUDE_CONFIG_DIR=/srv/development/private/homes/workbench/.claude`, `CODEX_HOME=/srv/development/private/homes/workbench/.codex`, `PEERMESH_HOME=/srv/development/private/peermesh`, `DOCKER_HOST=unix:///run/cloud-workbench/docker-api/docker.sock` (from the Docker drop-in), `DISABLE_AUTOUPDATER=1`, `PATH=/usr/local/bin:/usr/bin:/bin` | The tmux server starts with this environment, and new sessions inherit it. Claude Code, Codex and PeerMesh keep their files in the private home, and `docker` reaches the rootless engine. |
 | `ReadWritePaths` | `/srv/development/state/workspaces/workbench`, `/srv/development/private/homes/workbench`, `/srv/development/private/peermesh` | The only persistent paths that a session can write. |
 | `ProtectSystem` | `strict` | The rest of the file system is read-only for the service. |
 | `ProtectHome` | `yes` | `/home`, `/root` and `/run/user` are inaccessible. The engine socket reaches the service only through `BindReadOnlyPaths`. |
@@ -152,6 +152,8 @@ sudo bash install.sh --with-docker  # the core and the rootless Docker engine
 Each step reads the host first and changes only what is missing, so a second run changes nothing. A folder that exists keeps its owner and mode; the installer reports a difference. It stops before any change when the host is not Ubuntu, when systemd does not run, when cgroup v2 is missing, or when `agent-workspace` or `cloud-containers` exists with another UID.
 
 The installer never restarts `cloud-workbench.service`, because a restart ends every session. When the service is running, changed units take effect at its next start, and the installer says so.
+
+For the same reason, the installer never restarts the Docker engine, because a restart stops every container. When the engine's user manager is running, the installer reloads its units, so that changed engine settings take effect at the engine's next start. The installer says so.
 
 After the install, set the instance in `~/.config/tokiwa/host.env` on the Mac; see [Configuration](configuration.md#host-settings). The host needs the AWS Systems Manager agent and an instance role that allows Session Manager; the installer does not set them up.
 

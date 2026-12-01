@@ -127,6 +127,12 @@ class HostInstall(unittest.TestCase):
         self.assertNotIn('restart', out.replace('was not restarted', '').replace('needrestart', ''))
         self.assertIn('is running and was not restarted', out)
 
+    def test_an_installed_engine_reloads_its_units_without_a_restart(self):
+        out = self.install('--with-docker', TEST_INSTALLED='1').stdout
+        self.assertIn('would run: systemctl --user --machine=cloud-containers@ daemon-reload', out)
+        self.assertNotIn('systemctl start user@2200.service', out)
+        self.assertIn('The Docker engine is running and was not restarted', out)
+
     def test_refuses_a_conflicting_user_and_other_systems(self):
         result = self.install(TEST_WORKSPACE_UID='3000')
         self.assertNotEqual(result.returncode, 0)

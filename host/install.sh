@@ -222,7 +222,13 @@ place 0644 needrestart.conf /etc/needrestart/conf.d/tokiwa.conf
 
 run systemctl daemon-reload
 if (( docker )); then
- systemctl is-active --quiet user@2200.service || run systemctl start user@2200.service
+ if systemctl is-active --quiet user@2200.service; then
+  # Without a reload, the next engine start runs the unit that the user manager loaded before.
+  run systemctl --user --machine=cloud-containers@ daemon-reload
+  say 'The Docker engine is running and was not restarted. Changed engine settings take effect at its next start, which stops every container.'
+ else
+  run systemctl start user@2200.service
+ fi
 fi
 run systemctl enable --quiet cloud-workbench.service
 if systemctl is-active --quiet cloud-workbench.service; then
