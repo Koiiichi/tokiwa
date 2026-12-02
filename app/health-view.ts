@@ -848,7 +848,8 @@ const rowTone = (row: Row) =>
     : row.kind === "title"
       ? undefined
       : row.tone;
-const MISSING = /^(not available|not read|unavailable)/;
+// A host storage row shows each value that its status file lacks as a lone dash.
+const MISSING = /^(not available|not read|unavailable)|(^| )-( |$)/;
 
 /**
  * The first line of the view. At its left, `Needs attention` and the label of each amber or orange value
@@ -1006,7 +1007,17 @@ export function healthLines(
         trailer = row.aside
           .slice(-1)
           .map((text) => [{ text, tone: row.asideTone }]);
-        return [[head]];
+        // A heading wider than the view breaks between names, so that each name stays whole.
+        const lines: string[] = [];
+        for (const part of row.text.split(" · ")) {
+          const last = lines.at(-1);
+          if (last !== undefined && last.length + 3 + part.length <= width)
+            lines[lines.length - 1] = `${last} · ${part}`;
+          else lines.push(part);
+        }
+        return lines
+          .flatMap((line) => wrap(line, width))
+          .map((text) => [{ ...head, text }]);
       }
       case "pair":
         return wrap(row.value, valueWidth).map((text, i) => [

@@ -754,6 +754,24 @@ test("the first line names each value that needs attention, in the tone of the w
   expect(lineText(first(fixtureModel({ sample: calm, spend: undefined })))).toBe(
     "No warnings · some readings are not available",
   );
+  // A storage row with a value that the host's status file lacks counts as missing.
+  const dashes = { ...calm, rows: [["Backup", "- / - files · age - min · - failures · -"]] };
+  expect(lineText(first(fixtureModel({ sample: dashes })))).toBe(
+    "No warnings · some readings are not available",
+  );
+  // A heading wider than the view wraps, and the age ends the view.
+  const crowded = {
+    ...fixtureSample,
+    rows: [
+      ["Backup", "9 / 10 files · age 5 min · 0 failures · Warning"],
+      ["Private disk", "90.0% used · 15.3% inodes used · Critical"],
+    ],
+  } as HealthSample;
+  const narrow = healthLines(fixtureModel({ sample: crowded }), 58);
+  expect(lineText(narrow[0])).toBe("Needs attention · Memory · Cache disk · Backup");
+  expect(lineText(narrow[1])).toBe("Private disk");
+  expect(narrow.every((l) => lineText(l).length <= 58)).toBe(true);
+  expect(lineText(narrow.at(-1)!)).toBe("Last updated 12s ago");
   expect(lineText(line(fixtureModel({ sample: undefined, spend: undefined })))).toBe(
     "Waiting for the first health reading",
   );
