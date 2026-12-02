@@ -36,6 +36,8 @@ export interface SessionRef {
   parent?: string;
   /** True when Tokiwa made the session. A host helper without this field leaves it out. */
   managed?: boolean;
+  /** True for a temp session: it belongs to no project, and the app ends it when the owner leaves it. */
+  temp?: boolean;
 }
 /**
  * A session that a program started for its own work, for example a watcher or a bridge. Tokiwa
@@ -280,6 +282,7 @@ export class BackendClient {
         throw new Error("The session identity is invalid.");
       r.bell = r.bell === true;
       r.parent = typeof r.parent === "string" ? r.parent : "";
+      r.temp = r.temp === true;
     }
     return rows;
   }
@@ -317,6 +320,26 @@ export class BackendClient {
       command: [this.launcher, "new", name, "--from", current.name],
       source: current,
     };
+  }
+  /** The command that starts a temp session on the host and attaches it. */
+  async tempCommand(name: string) {
+    sessionName(name);
+    if ((await this.sessions()).some((s) => s.name === name))
+      throw new Error("The temp shell name already exists. No session was started.");
+    return [this.launcher, "temp", name];
+  }
+  /**
+   * End a temp session only while it runs only shells. The host checks the identity and the panes in
+   * one step, so no snapshot is read first. `kept` means that a program runs or the session is no
+   * longer the temp session with that identity; `gone` means that it already ended.
+   */
+  async endTemp(ref: SessionRef): Promise<"ended" | "kept" | "gone"> {
+    const answer = (await this.call(["end-temp", sessionName(ref.name), ref.identity]))
+      .trim()
+      .split("\n")
+      .at(-1);
+    if (answer === "ended" || answer === "kept" || answer === "gone") return answer;
+    throw new Error("The workstation gave an unexpected answer to the end of a temp shell.");
   }
   /** The command that signs in to AWS. It runs in a local view, because it needs a terminal. */
   loginCommand() {
