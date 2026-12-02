@@ -46,7 +46,7 @@ Sampling starts when the app starts and stops when the app closes. It runs in ev
 | --- | --- |
 | Request | `tokiwa health`, through the launcher. One request runs at a time. |
 | Interval | 30 seconds after the previous request ends. |
-| Request time limit | 90 seconds. The launcher process then stops, and the read counts as failed. |
+| Request time limit | 90 seconds while the Mac is awake; a sleep does not count. The launcher process then stops, and the read counts as failed. A read that the Mac slept through stops at the wake and runs again once, without a failure. |
 | History bound | The last 120 samples and the last 120 read events, in memory. |
 | Attempts | No limit. A failed read does not stop sampling. |
 | Spend reading | `tokiwa spend` after the first sample, then after a sample when the last spend read started 15 minutes ago or more. A failed spend read keeps the last reading. Spend counts as current for 30 minutes after a good read; only a good spend read renews it. |
