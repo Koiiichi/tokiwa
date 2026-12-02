@@ -20,7 +20,7 @@ test("search filters, selects and restores focus at narrow size", async () => {
     await pause();
     await t.renderOnce();
     expect(app.filtered.map((a) => a.label)).toEqual([
-      "Temp shell (Mac)",
+      "Temp shell (local)",
       "Local shell group",
     ]);
     t.mockInput.pressEnter();

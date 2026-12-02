@@ -51,7 +51,7 @@ export const KEYMAP: Binding[] = [
     id: "local-shell",
     group: "Workspace",
     key: "t",
-    label: "Temp shell (Mac)",
+    label: "Temp shell (local)",
     direct: true,
   },
   {

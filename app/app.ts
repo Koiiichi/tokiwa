@@ -4174,7 +4174,7 @@ export class App {
     if (ref?.frozen) return "frozen";
     if (ref?.agent) return ref.agent.state;
     // A temp row says where it runs in place of `shell`: the temp group holds both kinds.
-    if (isTempRow(row)) return row.ref || row.shell?.remoteName ? "host" : "mac";
+    if (isTempRow(row)) return row.ref || row.shell?.remoteName ? "host" : "local";
     return ref && runsOnlyShell(ref) ? "shell" : "";
   }
   rowSignature() {

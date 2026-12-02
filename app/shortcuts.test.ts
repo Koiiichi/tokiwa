@@ -43,7 +43,7 @@ test("Shift+t opens a temp host shell and t a temp Mac shell", () => {
     "local-group",
   );
   const labels = Object.fromEntries(KEYMAP.map((b) => [b.id, b.label]));
-  expect(labels["local-shell"]).toBe("Temp shell (Mac)");
+  expect(labels["local-shell"]).toBe("Temp shell (local)");
   expect(labels["temp-host"]).toBe("Temp shell (host)");
 });
 
