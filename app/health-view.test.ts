@@ -797,4 +797,7 @@ test("byte amounts move to the next unit at 1000, so that a value never has four
   expect(formatBytes(220 * 1024)).toBe("220 KiB");
   expect(formatBytes(48.3 * GiB)).toBe("48.3 GiB");
   expect(formatBytes(512)).toBe("512 B");
+  // A value that rounds to 1000 also moves on.
+  expect(formatBytes(999.5 * 1024)).toBe("1.0 MiB");
+  expect(formatBytes(999.4 * 1024)).toBe("999 KiB");
 });

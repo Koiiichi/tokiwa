@@ -352,12 +352,12 @@ test("a copy gets its own long time limit and its own message", async () => {
   expect(BackendClient.COPY_TIMEOUT_MS).toBe(3600000);
 });
 
-/** A clock that jumps forward once, at its second read during a call: the Mac slept then. */
-function sleepingClock(ms: number) {
+/** A clock that jumps by `ms` once, at its read number `at` during a call: the Mac slept then. */
+function sleepingClock(ms: number, at = 2) {
   let reads = 0;
   let offset = 0;
   return () => {
-    if (++reads === 2) offset = ms;
+    if (++reads === at) offset = ms;
     return Date.now() + offset;
   };
 }
@@ -384,4 +384,28 @@ test("a command that changes something is not started again after a sleep, and t
   const backend = new BackendClient(path, undefined, 2500, 2500, sleepingClock(60000));
   expect(await backend.call(["create", "x"])).toBe("done");
   expect(await Bun.file(count).text()).toBe("1\n");
+});
+
+test("a read that runs again after a sleep has only the rest of the limit", async () => {
+  // Every call hangs: the first one for two awake seconds, then a sleep, then the retry.
+  const path = stub("sleep 30");
+  const backend = new BackendClient(path, undefined, 3000, 3000, sleepingClock(60000, 3));
+  const started = Date.now();
+  await expect(backend.call(["health"])).rejects.toThrow("exceeded");
+  expect(Date.now() - started).toBeLessThan(4500);
+});
+test("a clock that steps back does not lengthen the limit", async () => {
+  const path = stub("sleep 30");
+  const backend = new BackendClient(path, undefined, 2000, 2000, sleepingClock(-3600000));
+  const started = Date.now();
+  await expect(backend.call(["create", "x"])).rejects.toThrow("exceeded");
+  expect(Date.now() - started).toBeLessThan(4000);
+});
+test("a child that holds the pipes after the launcher exits does not hold the call past its limit", async () => {
+  // The launcher leaves a background child with its stdout and exits at once.
+  const path = stub("sleep 30 &\necho partial");
+  const backend = new BackendClient(path, undefined, 2000, 2000);
+  const started = Date.now();
+  await expect(backend.call(["create", "x"])).rejects.toThrow("exceeded");
+  expect(Date.now() - started).toBeLessThan(4000);
 });

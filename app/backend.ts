@@ -188,16 +188,24 @@ export class BackendClient {
   ) {}
   async call(args: string[]): Promise<string> {
     if (this.runner) return this.runner(args);
-    // A read that the Mac slept through waited on a connection that the sleep ended: read again.
-    return (await this.attempt(args)) ?? (await this.attempt(args, false))!;
+    const first = await this.attempt(args, true, 0);
+    if (typeof first === "string") return first;
+    // A read that the Mac slept through waited on a connection that the sleep ended: read again,
+    // with the rest of the limit.
+    return (await this.attempt(args, false, first.awake)) as string;
   }
   /**
    * Run the launcher once. The limit counts only the time that the Mac is awake: the timers of
    * Bun run on a clock that also counts sleep, so a limit that started before a sleep would end
    * at once after it. A gap of more than 15 seconds between the one-second ticks is a sleep.
-   * When `retry` holds and the command only reads, a sleep stops the call, and the result is null.
+   * When `retry` holds and the command only reads, a sleep stops the call, and the result gives the
+   * awake time that the call used. `spent` is the awake time that an earlier attempt used.
    */
-  private async attempt(args: string[], retry = true): Promise<string | null> {
+  private async attempt(
+    args: string[],
+    retry: boolean,
+    spent: number,
+  ): Promise<string | { awake: number }> {
     const command = String(args[0]);
     let p: Bun.Subprocess<"ignore", "pipe", "pipe">;
     try {
@@ -229,8 +237,11 @@ export class BackendClient {
     let timedOut = false;
     let slept = false;
     const limit = command === "cp" ? this.copyTimeoutMs : this.timeoutMs;
-    let awake = 0;
+    let awake = spent;
     let last = this.now();
+    // Resolves when the call stops for a sleep or its limit, so that no wait outlasts the stop.
+    let stop = () => {};
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
     const timer = setInterval(() => {
       const now = this.now();
       const gap = now - last;
@@ -239,24 +250,33 @@ export class BackendClient {
         if (retry && READ_COMMANDS.has(command)) {
           slept = true;
           p.kill();
+          stop();
         }
         return;
       }
-      awake += gap;
+      // A wall clock that steps back adds no time.
+      awake += Math.max(gap, 0);
       if (awake >= limit) {
         timedOut = true;
         p.kill();
+        stop();
       }
     }, 1000);
     try {
       const output = new Response(p.stdout).text();
       const errors = new Response(p.stderr).text();
-      const code = await p.exited;
-      // A stopped launcher can leave a child, such as the AWS CLI, that holds the pipes open.
-      if (slept) return null;
-      const [out, err] = timedOut
-        ? ["", await Promise.race([errors, Bun.sleep(200).then(() => "")])]
-        : await Promise.all([output, errors]);
+      // A launcher can leave a child, such as the AWS CLI, that holds the pipes open after it
+      // exits or stops: the waits end at a stop too.
+      const code = await Promise.race([p.exited, stopped.then(() => null)]);
+      const collected =
+        slept || timedOut
+          ? undefined
+          : await Promise.race([Promise.all([output, errors]), stopped.then(() => undefined)]);
+      if (slept) return { awake };
+      const [out, err] = collected ?? [
+        "",
+        await Promise.race([errors, Bun.sleep(200).then(() => "")]),
+      ];
       if (out.length > 100000)
         throw new Error("The response exceeds the size limit.");
       if (timedOut)
