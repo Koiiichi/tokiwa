@@ -42,6 +42,21 @@ export function foregroundProgram(pid: number): string | undefined {
   return read(["comm="], foreground).split("/").at(-1) || "a program";
 }
 /**
+ * The name of a program that the shell started and that still runs, in the foreground or in the
+ * background (`cmd &`, `nohup cmd &`), or nothing while the shell has no child process. Ending the
+ * shell would stop or orphan such a program. A program that detached itself is no child.
+ */
+export function runningProgram(pid: number): string | undefined {
+  const foreground = foregroundProgram(pid);
+  if (foreground) return foreground;
+  const child = Bun.spawnSync(["ps", "-A", "-o", "ppid=", "-o", "comm="])
+    .stdout.toString()
+    .split("\n")
+    .map((line) => line.trim().match(/^(\d+)\s+(.+)$/))
+    .find((m) => m && Number(m[1]) === pid);
+  return child ? child[2].split("/").at(-1) || "a program" : undefined;
+}
+/**
  * The variables that name the terminal around Tokiwa. A program in a local shell that saw them
  * would talk to that terminal, for example Ghostty or tmux, while its output goes to Tokiwa.
  */

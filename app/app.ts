@@ -31,7 +31,12 @@ import groups from "./projects.json";
 import { openGhosttyWindow } from "./ghostty";
 import { steadyCursor } from "./cursor";
 import { readClipboardImage } from "./clipboard-image";
-import { foregroundProgram, localShellCommand, PtyAdapter } from "./pty";
+import {
+  foregroundProgram,
+  localShellCommand,
+  PtyAdapter,
+  runningProgram,
+} from "./pty";
 import { themeRemoteStatus } from "./status-theme";
 import {
   LauncherError,
@@ -478,7 +483,10 @@ export class App {
   /** A project that waits for the answer to "end it?". */
   endingProject?: { path: string; refs: SessionRef[]; busy?: string };
   /** A question about a local shell with a running program: close that shell, or quit the app. */
-  closing?: { shell: Shell; program: string; quit: boolean };
+  /** A local shell waits for an answer. With `leave`, the owner leaves a temp shell to do `leave`. */
+  closing?: { shell: Shell; program: string; quit: boolean; leave?: () => void };
+  /** The temp views that the pane showed at the last layout: one that leaves the pane ends. */
+  shownTemps = new Set<Shell>();
   /** The order of the top-level projects, saved in `orderFile`. */
   projectOrder: string[] = [];
   orderFile?: string;
@@ -927,15 +935,20 @@ export class App {
         available: () => !!this.currentError(),
         run: () => this.toggleDetails(),
       },
-      "local-shell": { run: () => this.startTempLocal() },
-      "temp-host": { run: () => void this.startTempHost() },
+      "local-shell": {
+        run: () => this.confirmLeave(() => this.startTempLocal()),
+      },
+      "temp-host": {
+        run: () => this.confirmLeave(() => void this.startTempHost()),
+      },
       "local-group": {
-        run: () => {
-          for (const name of groups.shells)
-            this.startShell(name, false, localDirectory);
-          this.listFocused = false;
-          this.show("shell");
-        },
+        run: () =>
+          this.confirmLeave(() => {
+            for (const name of groups.shells)
+              this.startShell(name, false, localDirectory);
+            this.listFocused = false;
+            this.show("shell");
+          }),
       },
       shortcuts: { run: () => this.openSheet() },
       quit: { run: () => this.askQuit() },
@@ -963,10 +976,15 @@ export class App {
         run: () => void this.shells[this.active]?.adapter.redraw(),
       },
       project: {
-        available: () => Boolean(this.targetRef()),
+        available: () => {
+          const shell = this.targetShell();
+          return Boolean(this.targetRef() || (shell?.temp && this.isLocal(shell)));
+        },
         run: () => {
           const ref = this.targetRef();
+          const shell = this.targetShell();
           if (ref) this.confirmOperation(ref, "project");
+          else if (shell?.temp && this.isLocal(shell)) this.keepTemp(shell);
         },
       },
       end: {
@@ -1238,9 +1256,11 @@ export class App {
     const shell = this.shells[i];
     if (i === this.active && !this.listFocused && shell.terminal.focused)
       return;
-    this.active = i;
-    this.listFocused = false;
-    this.show("shell");
+    this.confirmLeave(() => {
+      this.active = i;
+      this.listFocused = false;
+      this.show("shell");
+    }, shell);
   }
   makePane(name: string) {
     // The handlers find the session through its view, so that a renamed session keeps working.
@@ -1348,6 +1368,12 @@ export class App {
       this.drawFooter();
   }
   layoutPanes() {
+    // A temp view that left the pane by any path ends: after the layout, so that the end can lay
+    // the panes out again.
+    const shown = new Set(this.visible().filter((s) => s.temp));
+    for (const shell of this.shownTemps)
+      if (!shown.has(shell)) queueMicrotask(() => this.leaveTemp(shell));
+    this.shownTemps = shown;
     const active = this.shells[this.active];
     const pair = this.pair?.includes(active) ? this.pair : undefined;
     const layout = paneLayout(this.renderer.width, this.renderer.height);
@@ -2586,9 +2612,9 @@ export class App {
       this.redrawEnding();
     } else this.closeLocal(shell);
   }
-  closeLocal(shell: Shell) {
+  closeLocal(shell: Shell, notice = `closed ${shell.name}`) {
     this.closing = undefined;
-    this.closeEndedView(shell, `closed ${shell.name}`);
+    this.closeEndedView(shell, notice);
     this.redrawEnding();
   }
   /** Quit. While a program runs in a local shell, ask first: quitting ends the local shells. */
@@ -2596,7 +2622,10 @@ export class App {
     const busy = this.shells
       .filter((s) => this.isLocal(s) && !s.exited)
       .flatMap((shell) => {
-        const program = foregroundProgram(shell.child.pid);
+        // A temp shell also counts its background jobs: quitting ends them with it.
+        const program = shell.temp
+          ? runningProgram(shell.child.pid)
+          : foregroundProgram(shell.child.pid);
         return program ? [{ shell, program }] : [];
       });
     if (!busy.length) return this.close();
@@ -2613,13 +2642,64 @@ export class App {
     this.closing = undefined;
     if (asked && yes) {
       if (asked.quit) return this.close();
-      this.closeLocal(asked.shell);
+      this.closeLocal(asked.shell, asked.leave && `ended ${asked.shell.name}`);
+      asked.leave?.();
     }
     this.redrawEnding();
+  }
+  /** The views that the pane shows, or shows again with `]`: the active view and its pair. */
+  visible(): Shell[] {
+    const active = this.shells[this.active];
+    if (!active) return [];
+    return this.pair?.includes(active) ? [...this.pair] : [active];
+  }
+  /**
+   * Do an action that can take the pane from the temp shells in view. When a local one runs a
+   * program, its title asks first: enter ends it and does the action, esc keeps it in the pane.
+   * `target` is the view that the action shows, when the action names one.
+   */
+  confirmLeave(run: () => void, target?: Shell) {
+    const shown = this.visible();
+    if (target && shown.includes(target)) return run();
+    for (const shell of shown) {
+      if (!shell.temp || !this.isLocal(shell) || shell.exited) continue;
+      const program = runningProgram(shell.child.pid);
+      if (program) {
+        this.closing = { shell, program, quit: false, leave: run };
+        this.redrawEnding();
+        return;
+      }
+    }
+    run();
+  }
+  /**
+   * End a temp view that left the pane. A local one that runs a program stays, and the footer says
+   * so; this happens only on a path that did not ask first.
+   */
+  leaveTemp(shell: Shell) {
+    if (!this.shells.includes(shell) || shell.exited || !shell.temp) return;
+    if (this.isLocal(shell)) {
+      if (runningProgram(shell.child.pid))
+        this.notify(`${shell.name} kept · a program runs · x ends`);
+      else this.closeLocal(shell, `ended ${shell.name}`);
+    }
+  }
+  /** `p` on a local temp shell: it becomes a regular local shell that stays until it is closed. */
+  keepTemp(shell: Shell) {
+    shell.temp = false;
+    this.notify(`kept ${shell.name} · it stays until you close it`);
+    this.drawSessions();
   }
   /** The question of a local shell as spans, with each answer a control. */
   closingSpans(): { text: string; tone: Tone; run?: () => void }[] {
     const c = this.closing!;
+    if (c.leave)
+      return [
+        { text: `end ${c.shell.name}? a program runs  `, tone: "warning" },
+        { text: "enter ends", tone: "value", run: () => this.answerClose(true) },
+        { text: " · ", tone: "dim" },
+        { text: "esc stays", tone: "value", run: () => this.answerClose(false) },
+      ];
     const plural = /\d more$/.test(c.program) ? "are" : "is";
     return [
       {
@@ -3983,6 +4063,9 @@ export class App {
       );
       return;
     }
+    // A temp shell that exits leaves no row.
+    if (shell.temp && !remote && !this.disposed)
+      return this.closeEndedView(shell, `ended ${shell.name}`);
     this.updateActivity();
     if (
       this.disposed ||
@@ -4838,17 +4921,19 @@ export class App {
     // A session that the workstation still creates opens by itself when it is ready.
     if (row.starting) return;
     if (this.ending && !this.ending.busy) this.cancelEnd();
-    this.listFocused = false;
-    this.record("session-select", { name: row.name, method });
-    if (row.ref) {
-      void this.attachRemote(row.ref.name, row.ref.identity);
-      if (row.shell) this.show("shell");
-      return;
-    }
-    if (row.shell) {
-      this.active = this.shells.indexOf(row.shell);
-      this.show("shell");
-    }
+    this.confirmLeave(() => {
+      this.listFocused = false;
+      this.record("session-select", { name: row.name, method });
+      if (row.ref) {
+        void this.attachRemote(row.ref.name, row.ref.identity);
+        if (row.shell) this.show("shell");
+        return;
+      }
+      if (row.shell) {
+        this.active = this.shells.indexOf(row.shell);
+        this.show("shell");
+      }
+    }, row.shell);
   }
 
   /** The terminal that had the keyboard when Health opened from the workspace, if any. */
