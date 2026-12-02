@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   DEFAULT_CONFIG,
   estimateSpend,
+  formatBytes,
   parseHealthConfig,
   healthLines,
   lineText,
@@ -786,4 +787,17 @@ test("the first line names each value that needs attention, in the tone of the w
   expect(lineText(line(fixtureModel({ sample: undefined, spend: undefined })))).toBe(
     "Waiting for the first health reading",
   );
+});
+
+test("byte amounts move to the next unit at 1000, so that a value never has four digits", () => {
+  const GiB = 1024 ** 3;
+  expect(formatBytes(999 * GiB)).toBe("999 GiB");
+  expect(formatBytes(1008 * GiB)).toBe("1.0 TiB");
+  expect(formatBytes(1023 * 1024)).toBe("1.0 MiB");
+  expect(formatBytes(220 * 1024)).toBe("220 KiB");
+  expect(formatBytes(48.3 * GiB)).toBe("48.3 GiB");
+  expect(formatBytes(512)).toBe("512 B");
+  // A value that rounds to 1000 also moves on.
+  expect(formatBytes(999.5 * 1024)).toBe("1.0 MiB");
+  expect(formatBytes(999.4 * 1024)).toBe("999 KiB");
 });

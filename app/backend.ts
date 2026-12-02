@@ -139,6 +139,10 @@ export function healthSample(value: unknown): HealthSample {
 }
 export type LauncherCategory = "auth" | "unreachable";
 /** A launcher failure with its cause. `message` keeps the text that callers show. */
+// A tick that comes this much later than one second after the last one means that the Mac slept.
+const SLEEP_GAP_MS = 15000;
+/** The launcher commands that change nothing, so that a call can run again after a sleep. */
+const READ_COMMANDS = new Set(["--snapshot", "health", "spend"]);
 export class LauncherError extends Error {
   constructor(
     message: string,
@@ -180,9 +184,28 @@ export class BackendClient {
     private runner?: Runner,
     private timeoutMs = 90000,
     private copyTimeoutMs = BackendClient.COPY_TIMEOUT_MS,
+    private now: () => number = Date.now,
   ) {}
   async call(args: string[]): Promise<string> {
     if (this.runner) return this.runner(args);
+    const first = await this.attempt(args, true, 0);
+    if (typeof first === "string") return first;
+    // A read that the Mac slept through waited on a connection that the sleep ended: read again,
+    // with the rest of the limit.
+    return (await this.attempt(args, false, first.awake)) as string;
+  }
+  /**
+   * Run the launcher once. The limit counts only the time that the Mac is awake: the timers of
+   * Bun run on a clock that also counts sleep, so a limit that started before a sleep would end
+   * at once after it. A gap of more than 15 seconds between the one-second ticks is a sleep.
+   * When `retry` holds and the command only reads, a sleep stops the call, and the result gives the
+   * awake time that the call used. `spent` is the awake time that an earlier attempt used.
+   */
+  private async attempt(
+    args: string[],
+    retry: boolean,
+    spent: number,
+  ): Promise<string | { awake: number }> {
     const command = String(args[0]);
     let p: Bun.Subprocess<"ignore", "pipe", "pipe">;
     try {
@@ -212,17 +235,48 @@ export class BackendClient {
     }
     this.children.add(p);
     let timedOut = false;
+    let slept = false;
     const limit = command === "cp" ? this.copyTimeoutMs : this.timeoutMs;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      p.kill();
-    }, limit);
+    let awake = spent;
+    let last = this.now();
+    // Resolves when the call stops for a sleep or its limit, so that no wait outlasts the stop.
+    let stop = () => {};
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    const timer = setInterval(() => {
+      const now = this.now();
+      const gap = now - last;
+      last = now;
+      if (gap > SLEEP_GAP_MS) {
+        if (retry && READ_COMMANDS.has(command)) {
+          slept = true;
+          p.kill();
+          stop();
+        }
+        return;
+      }
+      // A wall clock that steps back adds no time.
+      awake += Math.max(gap, 0);
+      if (awake >= limit) {
+        timedOut = true;
+        p.kill();
+        stop();
+      }
+    }, 1000);
     try {
-      const [out, err, code] = await Promise.all([
-        new Response(p.stdout).text(),
-        new Response(p.stderr).text(),
-        p.exited,
-      ]);
+      const output = new Response(p.stdout).text();
+      const errors = new Response(p.stderr).text();
+      // A launcher can leave a child, such as the AWS CLI, that holds the pipes open after it
+      // exits or stops: the waits end at a stop too.
+      const code = await Promise.race([p.exited, stopped.then(() => null)]);
+      const collected =
+        slept || timedOut
+          ? undefined
+          : await Promise.race([Promise.all([output, errors]), stopped.then(() => undefined)]);
+      if (slept) return { awake };
+      const [out, err] = collected ?? [
+        "",
+        await Promise.race([errors, Bun.sleep(200).then(() => "")]),
+      ];
       if (out.length > 100000)
         throw new Error("The response exceeds the size limit.");
       if (timedOut)
@@ -250,7 +304,7 @@ export class BackendClient {
       }
       return out.trim();
     } finally {
-      clearTimeout(timer);
+      clearInterval(timer);
       this.children.delete(p);
     }
   }

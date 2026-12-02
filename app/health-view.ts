@@ -424,7 +424,9 @@ export function formatBytes(bytes: number) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  // The next unit starts where the shown value would reach 1000, so that a value keeps at most
+  // three digits: 1008 GiB is 1.0 TiB, and 999.5 KiB is 1.0 MiB.
+  while (Math.round(value) >= 1000 && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
