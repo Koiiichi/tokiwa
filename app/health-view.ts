@@ -404,10 +404,20 @@ const day = (ms: number) => {
 };
 const severity = (percent: number, normal: Tone): Tone =>
   percent >= 95 ? "critical" : percent >= 80 ? "warning" : normal;
-/** The tones of the host's storage levels. `Watch` is below a warning: its word alone marks it. */
+/**
+ * The tones of the host's storage levels. `Watch` is below a warning: its word alone marks it. An older
+ * host, or a recorded reading from one, writes the level in capitals.
+ */
 const LEVEL_TONES: Record<string, Tone | undefined> = {
   Warning: "warning",
   Critical: "critical",
+  WARN: "warning",
+  CRITICAL: "critical",
+};
+/** The tone of a host storage row by its level, the last word of the row; an older host's backup row has it first. */
+const levelTone = (value: string) => {
+  const parts = value.split(" · ");
+  return LEVEL_TONES[parts.at(-1)!] ?? LEVEL_TONES[parts[0]];
 };
 
 export function formatBytes(bytes: number) {
@@ -794,7 +804,7 @@ function storage(m: HealthViewModel): Row[] {
         kind: "pair",
         label: label + ":",
         value,
-        tone: LEVEL_TONES[value.split(" · ").at(-1)!],
+        tone: levelTone(value),
       }));
     return [
       ...host.storage.map((disk): Row => {

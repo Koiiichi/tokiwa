@@ -721,6 +721,17 @@ test("the Storage section shows the backup and private disk rows when the host s
   // The host's level colours its row: a warning is amber, a watch is plain.
   expect(row(lines, "Private disk:").at(-1)!.tone).toBe("warning");
   expect(row(lines, "Backup:").at(-1)!.tone).toBe("value");
+  // An older host, or a recorded reading from one, puts the level first in capitals.
+  const older = {
+    ...fixtureSample,
+    rows: [["Private disk", "72.7% used · 15.3% inodes used · WARN"], ["Backup", "CRITICAL · 9 of 10 files · age 5 min · 0 failures"]],
+  };
+  const old = healthLines({ ...model, sample: older }, 120);
+  expect(row(old, "Backup:").at(-1)!.tone).toBe("critical");
+  expect(row(old, "Private disk:").at(-1)!.tone).toBe("warning");
+  expect(lineText(old[0])).toMatch(
+    /^Needs attention · Memory · Cache disk · Private disk · Backup /,
+  );
 });
 
 test("the first line names each value that needs attention, in the tone of the worst", () => {
