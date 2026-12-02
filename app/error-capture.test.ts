@@ -49,16 +49,17 @@ for (const [width, height] of captureSizes) {
     const authHealth = await draw("auth-expired", "health");
     frames.push(authHealth);
     expect(authHealth).toContain("Workbench limits · last known");
-    expect(authHealth).toContain("Spend (estimate · last known)");
+    expect(authHealth).toContain("Spend (estimated · last known)");
     expect(authHealth).not.toContain("not available");
     for (const frame of [authWork, authHealth]) {
       expect(frame).not.toContain("stopped");
       expect(frame).not.toContain("not ready");
     }
-    // The "Sampled" line is the footer of the view. A short window drops it.
+    // The age of the reading ends the first line of the view, or on a narrow window its last line,
+    // which a short window drops.
     const sampled = authHealth
       .split("\n")
-      .find((l) => l.trim().startsWith("Sampled"));
+      .find((l) => l.includes("Last updated"));
     if (height >= 40) expect(sampled).toBeDefined();
     if (sampled) expect(sampled).toContain("· last known");
 

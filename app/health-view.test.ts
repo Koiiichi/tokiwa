@@ -11,8 +11,10 @@ import {
   loadHealthConfig,
   spendReading,
   syncedText,
+  type HealthViewModel,
   type Span,
 } from "./health-view";
+import type { HealthSample } from "./backend";
 import {
   fixtureConfig,
   fixtureModel,
@@ -69,9 +71,7 @@ test("without a budget or an end, Spend shows amounts to the end of the month an
     /^Spent so far: +\$\d+\.\d\d$/,
   );
   // The fixture time is in December 2026, so the forecast runs to December 31.
-  expect(lineText(row(lines, "Forecast:"))).toMatch(
-    /by Dec 31, if the host keeps running$/,
-  );
+  expect(lineText(row(lines, "Forecast:"))).toMatch(/by Dec 31$/);
   const estimate = estimateSpend(fixtureSpend, rest, fixtureNow);
   expect("percent" in estimate && estimate.percent).toBeFalsy();
 });
@@ -253,14 +253,15 @@ test("the view lists the sections in order with aligned label rows", () => {
   expect(all).toContain("i-0123456789abcdef0 · m7i.2xlarge · us-east-1");
   expect(all).toContain("3d 4h 12m");
   expect(all).toContain("12 days left");
-  expect(all).toContain("Ends Dec 22, 2026 at 11:59pm (UTC-8)");
+  // The zone is the Mac's name for the offset when the Mac has it, else the offset.
+  expect(all).toMatch(/Expires Dec 22, 2026 · 11:59 PM (PST|UTC-8)/);
   expect(all).toContain("Month to date:");
   expect(all).toContain("$110.91");
   expect(all).toContain("$254.03 by Dec 22 · 73% of budget");
-  expect(all).toContain("25% of 6 cores");
-  expect(all).toContain("20.0 of 24.0 GiB");
-  expect(all).toContain("212 of 4096");
-  expect(all).toContain("142.3 of 500.0 GiB");
+  expect(all).toContain("1.5 / 6 cores");
+  expect(all).toContain("20.0 / 24.0 GiB");
+  expect(all).toContain("212 / 4,096");
+  expect(all).toContain("142.3 / 500.0 GiB");
   expect(all).toContain("1.2 MiB/s now · 48.3 GiB since boot");
   expect(all).toContain("220 KiB/s now · 9.1 GiB since boot");
   expect(all).toContain("12s ago");
@@ -304,9 +305,9 @@ test("without a quota or a limit, CPU and memory show their share of the host", 
       },
     });
   const all = text(healthLines(unlimited({ host_cores: 8, host_memory_bytes: 30.8 * 1024 ** 3 }), 96));
-  expect(all).toContain("28% of 8 cores");
-  expect(all).toContain("8.3 of 30.8 GiB");
-  expect(all).toContain("346 of 34778");
+  expect(all).toContain("2.2 / 8 cores");
+  expect(all).toContain("8.3 / 30.8 GiB");
+  expect(all).toContain("346 / 34,778");
   expect(all).not.toContain("(no");
   // An older host reports no ceiling: the amount stands alone.
   const older = text(healthLines(unlimited({}), 96));
@@ -327,27 +328,35 @@ const withBudget = (budget_usd: number, prior_spend_usd = 0) =>
 test("the budget bar shows spend so far; the forecast is a number with its share", () => {
   const rows = spendRows(healthLines(withBudget(350, 20), 96)).map(lineText);
   // Spent so far is the earlier spend from health.json plus the month to date.
-  expect(rows[0]).toMatch(/^  Spent so far: +\$130\.91 of \$350 budget$/);
+  expect(rows[0]).toMatch(/^  Spent so far: +\$130\.91 \/ \$350\.00$/);
   expect(rows[1]).toMatch(/^ {18}━+╸?─+  37%$/);
-  // The forecast carries its own condition; the month to date names the earlier spend.
-  expect(rows[2]).toMatch(
-    /^  Forecast: +\$274\.03 by Dec 22 · 78% of budget, if the host keeps running$/,
-  );
-  expect(rows[3]).toMatch(
-    /^  Month to date: +\$110\.91 · plus \$20\.00 before Dec 1, entered in health\.json$/,
-  );
-  expect(rows[4]).toMatch(/^ {18}Instance hours since /);
-  const note = rows.slice(4).join(" ").replace(/ +/g, " ");
-  expect(note).toContain("at list prices.");
-  expect(note).toContain(
-    "Not counted: data transfer, snapshots, S3 backups and tax.",
-  );
+  // The month to date and the earlier spend from health.json are separate rows.
+  expect(rows[2]).toMatch(/^  Forecast: +\$274\.03 by Dec 22 · 78% of budget$/);
+  expect(rows[3]).toMatch(/^  Month to date: +\$110\.91$/);
+  expect(rows[4]).toMatch(/^  Prior spending: \$20\.00$/);
+  expect(rows[5]).toMatch(/^ {18}Compute, storage and public IPv4 at list prices\. /);
+  const note = rows.slice(5).join(" ").replace(/ +/g, " ");
+  expect(note).toContain("Forecast assumes continuous operation.");
+  expect(note).toContain("Excludes data transfer, snapshots, backups and tax.");
   expect(note).not.toContain("health.json");
+  expect(note).not.toContain("last start");
   // Without earlier spend, the note says that spend before the month is not counted.
   const plain = spendRows(healthLines(withBudget(350), 96)).map(lineText);
   expect(plain[3]).toMatch(/^  Month to date: +\$110\.91$/);
+  expect(plain.join("\n")).not.toContain("Prior spending:");
   expect(plain.slice(4).join(" ").replace(/ +/g, " ")).toContain(
-    "Not counted: spend before Dec 1, data transfer, snapshots, S3 backups and tax.",
+    "Excludes spend before Dec 1, data transfer, snapshots, backups and tax.",
+  );
+  // Compute before a start inside the count is unknown, so the note names the start.
+  const restarted = {
+    ...fixtureSpend,
+    instance: { ...fixtureSpend.instance, launch_time: "2026-12-05T10:00:00+00:00" },
+  };
+  const later = spendRows(
+    healthLines(fixtureModel({ spend: restarted, config: { ...fixtureConfig, prior_spend_usd: 20 } }), 96),
+  ).map(lineText);
+  expect(later.join(" ").replace(/ +/g, " ")).toContain(
+    "Compute counts from the last start on Dec 5.",
   );
   // With prior_spend_until, the row counts from that day and names it.
   const since = spendRows(
@@ -363,9 +372,7 @@ test("the budget bar shows spend so far; the forecast is a number with its share
       96,
     ),
   ).map(lineText);
-  expect(since[3]).toMatch(
-    /^  Since Nov 1: +\$\d+\.\d\d · plus \$20\.00 before Nov 1, entered in health\.json$/,
-  );
+  expect(since[3]).toMatch(/^  Since Nov 1: +\$\d+\.\d\d$/);
   // The day is the one written, in its own offset, not the day in UTC.
   const offset = spendRows(
     healthLines(
@@ -379,9 +386,7 @@ test("the budget bar shows spend so far; the forecast is a number with its share
       96,
     ),
   ).map(lineText);
-  expect(offset.join("\n")).toMatch(
-    /Since Nov 1: +\$\d+\.\d\d · plus \$20\.00 before Nov 1, entered/,
-  );
+  expect(offset.join("\n")).toMatch(/Since Nov 1: +\$\d+\.\d\d\n  Prior spending: \$20\.00/);
   // The bar measures spend so far: 37 % of 50 cells is 18.5 cells.
   const lines = healthLines(withBudget(350, 20), 112);
   const bar = spendRows(lines)[1].filter((span) => span.bar);
@@ -516,7 +521,7 @@ test("last-known Health sections say so on their titles", () => {
   for (const title of [
     "Workbench limits · last known",
     "Storage · last known",
-    "Network · ens5 · last known",
+    "Network · last known",
   ])
     expect(all).toContain(title);
   const at = new Date(fixtureSample.sampled_at * 1000);
@@ -528,9 +533,17 @@ test("last-known Health sections say so on their titles", () => {
   expect(lineText(row(lines, "Uptime:"))).toMatch(
     new RegExp(`Uptime: +3d 4h 12m · at ${time}$`),
   );
-  const footer = row(lines, "Sampled");
-  expect(lineText(footer)).toMatch(/Sampled .* · last known$/);
-  expect(footer.every((s) => s.tone === "warning")).toBe(true);
+  // The first line gives the age of the reading at its right, with its time of day.
+  const aside = lines[0].at(-1)!;
+  expect(aside.text).toMatch(/^Last updated \d\d:\d\d:\d\d · \d+s ago · last known$/);
+  expect(aside.tone).toBe("warning");
+  // A shorter line leaves out the time of day; without room for the age, it ends the view.
+  expect(healthLines(fixtureModel({ healthFreshness: "last-known" }), 72)[0].at(-1)!.text).toBe(
+    "Last updated 12s ago · last known",
+  );
+  const narrow = healthLines(fixtureModel({ healthFreshness: "last-known" }), 60);
+  expect(lineText(narrow[0])).toBe("Needs attention · Memory · Cache disk");
+  expect(lineText(narrow.at(-1)!)).toBe("Last updated 12s ago · last known");
   // A sample from another day names the day.
   const later = healthLines(
     fixtureModel({
@@ -550,7 +563,7 @@ test("last-known spend keeps its values and says so", () => {
   const live = healthLines(fixtureModel(), 96);
   const lines = healthLines(fixtureModel({ spendFreshness: "last-known" }), 96);
   const all = text(lines);
-  expect(all).toContain("Spend (estimate · last known)");
+  expect(all).toContain("Spend (estimated · last known)");
   expect(lineText(row(lines, "Instance:"))).toMatch(/ · last known$/);
   for (const label of ["Spent so far:", "Forecast:", "Month to date:"])
     expect(lineText(row(lines, label))).toBe(lineText(row(live, label)));
@@ -650,7 +663,7 @@ test("narrow widths shorten the bars and keep every label whole", () => {
     "State disk",
     "Cache disk",
     "Received:",
-    "142.3 of 500.0 GiB",
+    "142.3 / 500.0 GiB",
   ])
     expect(all).toContain(label);
 });
@@ -663,7 +676,7 @@ test("the forecast date uses the offset of the authorization end", () => {
 test("narrow widths wrap the estimate note from the row indent", () => {
   const narrow = healthLines(fixtureModel(), 58);
   const note = narrow.filter((line) =>
-    /Not counted|list prices|Instance hours since/.test(lineText(line)),
+    /Forecast assumes|list prices|Excludes/.test(lineText(line)),
   );
   expect(note.length).toBeGreaterThan(0);
   for (const line of note) expect(lineText(line).startsWith("  ")).toBe(true);
@@ -694,14 +707,54 @@ test("the Storage section shows the backup and private disk rows when the host s
     ...fixtureSample,
     rows: [
       ...fixtureSample.rows,
-      ["Backup", "OK · 12 of 500 files · age 5 min · 0 failures"],
-      ["Private disk", "42.5% used · 10.0% inodes used · OK"],
+      ["Backup", "83,174 / 100,000 files · age 5 min · 0 failures · Watch"],
+      ["Private disk", "72.7% used · 15.3% inodes used · Warning"],
     ],
   };
-  const withRows = text(healthLines({ ...model, sample }, 120));
+  const lines = healthLines({ ...model, sample }, 120);
+  const withRows = text(lines);
   expect(withRows).toContain("Backup:");
-  expect(withRows).toContain("OK · 12 of 500 files · age 5 min · 0 failures");
+  expect(withRows).toContain("83,174 / 100,000 files · age 5 min · 0 failures · Watch");
   expect(withRows).toContain("Private disk:");
-  expect(withRows).toContain("42.5% used · 10.0% inodes used · OK");
+  expect(withRows).toContain("72.7% used · 15.3% inodes used · Warning");
   expect(text(healthLines(model, 120))).not.toContain("Backup:");
+  // The host's level colours its row: a warning is amber, a watch is plain.
+  expect(row(lines, "Private disk:").at(-1)!.tone).toBe("warning");
+  expect(row(lines, "Backup:").at(-1)!.tone).toBe("value");
+});
+
+test("the first line names each value that needs attention, in the tone of the worst", () => {
+  const line = (m: HealthViewModel) => healthLines(m, 96)[0];
+  const first = (m: HealthViewModel) => [line(m)[0]];
+  // The fixture cache disk is 95.5% full and its memory 83%.
+  const attention = first(fixtureModel());
+  expect(lineText(attention)).toBe("Needs attention · Memory · Cache disk");
+  expect(attention[0].tone).toBe("critical");
+  // The age of the reading ends the line at the right edge.
+  expect(lineText(line(fixtureModel()))).toMatch(/Cache disk +Last updated 12s ago$/);
+  expect(lineText(line(fixtureModel())).length).toBe(96);
+  const calm = {
+    ...fixtureSample,
+    host: {
+      ...fixtureSample.host!,
+      workbench: { ...fixtureSample.host!.workbench!, memory_bytes: 2 * 1024 ** 3 },
+      storage: fixtureSample.host!.storage!.slice(0, 1),
+    },
+  } as HealthSample;
+  const quiet = first(fixtureModel({ sample: calm }));
+  expect(lineText(quiet)).toBe("No warnings");
+  expect(quiet[0].tone).toBe("value");
+  // The forecast over its threshold joins the list, amber when nothing is worse.
+  const forecast = first(
+    fixtureModel({ sample: calm, config: { ...fixtureConfig, budget_usd: 260 } }),
+  );
+  expect(lineText(forecast)).toBe("Needs attention · Forecast");
+  expect(forecast[0].tone).toBe("warning");
+  // A missing reading and a last-known reading are named; before any reading there is no line.
+  expect(lineText(first(fixtureModel({ sample: calm, spend: undefined })))).toBe(
+    "No warnings · some readings are not available",
+  );
+  expect(lineText(line(fixtureModel({ sample: undefined, spend: undefined })))).toBe(
+    "Waiting for the first health reading",
+  );
 });

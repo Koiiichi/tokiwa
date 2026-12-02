@@ -25,12 +25,12 @@ test("Health shows text sections and no image", async () => {
     const frame = t.captureCharFrame();
     for (const text of [
       "Workstation",
-      "Spend (estimate)",
+      "Spend (estimated)",
       "Workbench limits",
-      "25% of 6 cores",
+      "1.5 / 6 cores",
       "Storage",
-      "Network · ens5",
-      "Sampled",
+      "Network",
+      "Last updated",
     ])
       expect(frame).toContain(text);
     const images: unknown[] = [];

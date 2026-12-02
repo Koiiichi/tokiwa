@@ -7,15 +7,19 @@ It does not change the host, its workloads or its service limits. The spend figu
 
 ## Sections
 
+The first line sums up the view. At its left, `Needs attention` names each value that is amber or soft orange, in view order and in the colour of the worst, for example `Needs attention · Forecast · Private disk`. Without one, it says `No warnings`, and adds `some readings are not available` when a value is missing. At its right, it gives the age of the health sample, for example `Last updated 12s ago`. When the line has no room for both, the age moves to the last line of the view.
+
+Values that measure a part of a whole show `used / total`, for example `8.3 / 30.8 GiB` or `449 / 34,778`. Counts have thousands separators, and amounts of money have two decimals.
+
 | Section | Rows | Source |
 | --- | --- | --- |
-| Workstation | `Instance:` (the instance ID, type and region, and its state when it is not running), `Uptime:`, an amber `Stuck connection:` row for each [stuck connection](host.md#stuck-connections) (its PID, age and CPU share), `Authorization:` (days left) and the end time | `tokiwa spend`, `tokiwa health`, `health.json` |
-| Spend (estimate) | `Spent so far:` and, with a budget, a bar of it against the budget, `Forecast:`, `Month to date:` (or `Since <day>:` with `prior_spend_until`), and a note on what the estimate counts | `tokiwa spend`, `health.json` |
+| Workstation | `Instance:` (the instance ID, type and region, and its state when it is not running), `Uptime:`, an amber `Stuck connection:` row for each [stuck connection](host.md#stuck-connections) (its PID, age and CPU share), `Authorization:` (days left) and the end time in the Mac's zone name when the Mac has that offset, for example `Expires Dec 22, 2026 · 11:59 PM PST`, else in the offset of `authorization_end` (`UTC-8`) | `tokiwa spend`, `tokiwa health`, `health.json` |
+| Spend (estimated) | `Spent so far:` and, with a budget, a bar of it against the budget, `Forecast:`, `Month to date:` (or `Since <day>:` with `prior_spend_until`), `Prior spending:` with `prior_spend_usd`, and a note on what the estimate counts | `tokiwa spend`, `health.json` |
 | Workbench limits | `CPU` of the CPU quota, `Memory` of the memory limit, `Tasks` of the task limit, each as a bar. Without a quota or a limit, CPU and memory show their share of the host, the workbench's ceiling | `tokiwa health`: the cgroup of `cloud-workbench.service` |
-| Storage | One bar for each disk that the host reports, used of total: the state, cache and root disks, and the overflow disk (`/srv/development/overflow`) only while it is mounted. When the host publishes a storage status file, also a `Backup:` row (level, files of the limit, age, failures), a `Private disk:` row (space and inodes used, level) and, once the host has measured scratch, a `Scratch:` row (level, size, folder count, and the survey age when it is older than 36 hours); a missing value shows `-` | `tokiwa health` |
-| Network · INTERFACE | `Received:` and `Sent:`: the rate now and the total since boot | `tokiwa health`: the interface of the default IPv4 route |
+| Storage | One bar for each disk that the host reports, used of total: the state, cache and root disks, and the overflow disk (`/srv/development/overflow`) only while it is mounted. When the host publishes a storage status file, also a `Backup:` row (files of the limit, age, failures, level) and a `Private disk:` row (space and inodes used, level). The level is the last word of the row: `OK`, `Watch`, `Warning` or `Critical`. A `Warning` row is amber and a `Critical` row soft orange. A missing value shows `-` | `tokiwa health` |
+| Network | `Received:` and `Sent:`: the rate now and the total since boot | `tokiwa health`: the interface of the default IPv4 route |
 
-The last line gives the time of the sample and its age, for example `Sampled 14:02:31 · 12s ago`. It adds the state when the state is not `live`. When the sample is older than 65 seconds or the last read failed, the line says `last known`, and the section titles and values say it too: `Workbench limits · last known`, `Storage · last known`, `Network · ens5 · last known`, a `Stuck connection:` row that ends with `· last known`, an `Uptime:` value that ends with `· at HH:MM` (with the date when the sample is from another day), and `Spend (estimate · last known)` with an `Instance:` value that ends with `· last known`. The values keep their quieter colour. The [problem band](interface.md#problem-band) under the header names a failure of the whole link; a failure of the Health read alone shows as one line at the top of Health.
+The age of the sample adds the state when the state is not `live`. When the sample is older than 65 seconds or the last read failed, it says `last known` in amber and gives the time of the sample when the line has room, for example `Last updated 14:02:31 · 6m ago · last known`. The section titles and values say it too: `Workbench limits · last known`, `Storage · last known`, `Network · last known`, a `Stuck connection:` row that ends with `· last known`, an `Uptime:` value that ends with `· at HH:MM` (with the date when the sample is from another day), and `Spend (estimated · last known)` with an `Instance:` value that ends with `· last known`. The values keep their quieter colour. The [problem band](interface.md#problem-band) under the header names a failure of the whole link; a failure of the Health read alone shows as one line at the top of Health.
 
 The spend reading is current for 30 minutes after a successful read. After that, or after a failed read, its values stay and the title says `last known`.
 
@@ -32,7 +36,7 @@ A value that no read has given says `not read` while a failure speaks for the wh
 `Memory` counts the memory that programs use, without the idle file cache that the kernel frees first (`memory.current` minus `inactive_file` of `memory.stat`). The raw cgroup figure stays near the limit on a busy host, because the kernel fills free memory with cache. A bar and its figure turn amber at 80 % and soft orange at 95 %. The `Forecast:` row turns amber at 95 % of the budget and soft orange above the budget. The `Authorization:` row turns amber at 7 days left or fewer and soft orange below 1 day. A CPU or memory figure without a quota or a limit shows its share of the host's CPUs or memory. A figure with no ceiling at all, from an older host, shows the amount alone and no bar.
 
 The host side of `tokiwa health` is [`workbench-health.py`](../host/workbench-health.py). See [Host](host.md).
-The script reads the optional storage status file from `TOKIWA_STORAGE_STATUS`, default `/var/lib/agent-platform-public/storage-status.json`. Without a readable JSON object there, it adds no row and no error.
+The script reads the optional storage status file from `TOKIWA_STORAGE_STATUS`, default `/var/lib/agent-platform-public/storage-status.json`. Without a readable JSON object there, it adds no row and no error. Once the host has measured scratch, the script also gives a `Scratch` row (size, folder count, the survey age when it is older than 36 hours, and the level), which the view does not show.
 
 ## Sampling
 
@@ -60,15 +64,15 @@ A Health read also sets the link state in the header; see [Interface](interface.
 
 ## States
 
-| State | Condition | Last line |
+| State | Condition | Age of the sample |
 | --- | --- | --- |
-| `live` | The last sample is at most 65 seconds old, and the last read reported no error. | `Sampled HH:MM:SS · Ns ago` |
-| `last known` | The last sample is more than 65 seconds old, or the last read failed. The values stay on screen. | `… · last known`, in amber; the section titles say `last known` |
+| `live` | The last sample is at most 65 seconds old, and the last read reported no error. | `Last updated Ns ago` |
+| `last known` | The last sample is more than 65 seconds old, or the last read failed. The values stay on screen. | `Last updated HH:MM:SS · … · last known`, in amber; the section titles say `last known` |
 | `partial` | At least one sample exists, and the host reported errors in its last sample. | `… · partial` |
 | `error` | The reads failed, and no sample exists. | `Waiting for the first health reading`; the problem band or the line at the top of Health names the cause |
 | `recorded` | The reading comes from `--snapshot FILE`. | `… · recorded` |
 
-Before the first read ends, the last line says `Waiting for the first health reading`. `recorded` takes precedence over the other states, and `last known` takes precedence over `partial`, so that an old value never looks current.
+Before the first read ends, the place of the age says `Waiting for the first health reading`. `recorded` takes precedence over the other states, and `last known` takes precedence over `partial`, so that an old value never looks current.
 
 ## Spend estimate
 
@@ -79,11 +83,12 @@ The estimate uses the list prices in `health.json` and the inventory that `tokiw
 | Compute | Hours since the later of the start of the count and the last start of the instance, times `prices.instance_hour` of its type. Hours before the last start are not counted. |
 | Storage | The size of each volume times `prices.volume_gb_month` of its type, spread over 730 hours a month, from the start of the count. |
 | Public IPv4 | The distinct public addresses of the instance and its Elastic IP addresses, times `prices.public_ipv4_hour`, from the start of the count. |
-| `Month to date:` | Compute plus storage plus public IPv4. With `prior_spend_until`, the label is `Since <day>:`, for example `Since Nov 1:`. With `prior_spend_usd`, the row adds it, for example `· plus $31.34 before Nov 1, entered in health.json`. |
+| `Month to date:` | Compute plus storage plus public IPv4. With `prior_spend_until`, the label is `Since <day>:`, for example `Since Nov 1:`. |
+| `Prior spending:` | `prior_spend_usd`, the spend before the start of the count. The row shows only when it is set. |
 | `Spent so far:` | `prior_spend_usd` plus the counted spend. With `budget_usd`, a bar shows it as a share of the budget. |
-| `Forecast:` | Spent so far plus the cost from now to `authorization_end` (or to the end of the month without it), with the host running and the same volumes and addresses. It shows the date, its share of `budget_usd` and the condition `if the host keeps running`. |
+| `Forecast:` | Spent so far plus the cost from now to `authorization_end` (or to the end of the month without it), with the host running and the same volumes and addresses. It shows the date and its share of `budget_usd`. |
 
-The estimate counts nothing else. It does not count data transfer, snapshots, S3 storage (for example the workstation backups), provisioned IOPS or throughput, or tax. The note under `Month to date:` names what is counted and what is not. Spend before the start of the count counts only through `prior_spend_usd`. Without `prior_spend_until`, the start of the count moves to the new month on the first of each month (UTC), and the spend of the month before leaves the estimate unless `prior_spend_usd` grows by it.
+The estimate counts nothing else. It does not count data transfer, snapshots, S3 storage (for example the workstation backups), provisioned IOPS or throughput, or tax. The note at the end of Spend names what is counted, the assumption of the forecast and what is not counted. When the instance started after the start of the count, it also names that start, because compute before it is not counted. Spend before the start of the count counts only through `prior_spend_usd`. Without `prior_spend_until`, the start of the count moves to the new month on the first of each month (UTC), and the spend of the month before leaves the estimate unless `prior_spend_usd` grows by it.
 
 When the spend read itself fails for its own reason, the Spend section shows the reason once, as `Spend read failed: REASON` under its title, and `Instance:`, `Spent so far:`, `Forecast:` and `Month to date:` say `unavailable`.
 

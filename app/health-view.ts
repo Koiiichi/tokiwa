@@ -339,6 +339,14 @@ type Row =
       text: string;
       tone?: Tone;
       at?: "start" | "indent" | "value";
+    }
+  | {
+      /** Text at the left and, at the right, the first of `aside` that fits beside it. */
+      kind: "status";
+      text: string;
+      tone: Tone;
+      aside: string[];
+      asideTone: Tone;
     };
 
 const INDENT = 2;
@@ -385,7 +393,9 @@ function sampledAt(m: HealthViewModel, sampledAt: number) {
 export function syncedText(at: number, now: number) {
   return `${clock(at, now)} · ${age((now - at) / 1000)}`;
 }
-const money = (usd: number) => `$${usd.toFixed(2)}`;
+const money = (usd: number) =>
+  `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const count = (n: number) => n.toLocaleString("en-US");
 const gib = (bytes: number) => (bytes / GiB).toFixed(1);
 const cores = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const day = (ms: number) => {
@@ -394,6 +404,11 @@ const day = (ms: number) => {
 };
 const severity = (percent: number, normal: Tone): Tone =>
   percent >= 95 ? "critical" : percent >= 80 ? "warning" : normal;
+/** The tones of the host's storage levels. `Watch` is below a warning: its word alone marks it. */
+const LEVEL_TONES: Record<string, Tone | undefined> = {
+  Warning: "warning",
+  Critical: "critical",
+};
 
 export function formatBytes(bytes: number) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -431,16 +446,26 @@ function inOffset(iso: string) {
   return { local: new Date(Date.parse(iso) + minutes * 60000), minutes };
 }
 
+/** The name of an offset at an instant: the Mac's zone name (`PST`) when the Mac has that offset then. */
+function zoneName(at: number, minutes: number) {
+  if (-new Date(at).getTimezoneOffset() === minutes) {
+    const name = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value;
+    if (name && !name.startsWith("GMT")) return name;
+  }
+  const size = Math.abs(minutes);
+  return minutes
+    ? `UTC${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${String(size % 60).padStart(2, "0")}` : ""}`
+    : "UTC";
+}
+
 function endText(iso: string) {
   const { local, minutes } = inOffset(iso);
   const hour = local.getUTCHours() % 12 || 12;
-  const minute = local.getUTCMinutes();
-  const clock = `${hour}${minute ? `:${String(minute).padStart(2, "0")}` : ""}${local.getUTCHours() < 12 ? "am" : "pm"}`;
-  const size = Math.abs(minutes);
-  const zone = minutes
-    ? `UTC${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${String(size % 60).padStart(2, "0")}` : ""}`
-    : "UTC";
-  return `Ends ${day(local.getTime())}, ${local.getUTCFullYear()} at ${clock} (${zone})`;
+  const minute = String(local.getUTCMinutes()).padStart(2, "0");
+  const clock = `${hour}:${minute} ${local.getUTCHours() < 12 ? "AM" : "PM"}`;
+  return `Expires ${day(local.getTime())}, ${local.getUTCFullYear()} · ${clock} ${zoneName(Date.parse(iso), minutes)}`;
 }
 
 export function wrap(text: string, width: number): string[] {
@@ -572,7 +597,7 @@ const fromDay = (config: HealthConfig, from: number) =>
 function spend(m: HealthViewModel): Row[] {
   const known = m.spendFreshness === "last-known" ? ` · ${LAST_KNOWN}` : "";
   const rows: Row[] = [
-    { kind: "title", text: "Spend", note: ` (estimate${known})` },
+    { kind: "title", text: "Spend", note: ` (estimated${known})` },
   ];
   const unavailable = (reason: string, value = missing(reason)) => {
     for (const label of ["Spent so far:", "Forecast:", countedLabel(m.config)])
@@ -598,14 +623,14 @@ function spend(m: HealthViewModel): Row[] {
   }
   const estimate = estimateSpend(m.spend, m.config, m.now);
   if ("error" in estimate) return unavailable(estimate.error);
-  const since =
+  // Compute before the last start in the count is unknown, so the note names the start.
+  const restarted =
     estimate.computeSince > estimate.from
-      ? `the last start on ${day(estimate.computeSince)}`
-      : fromDay(m.config, estimate.from);
+      ? ` Compute counts from the last start on ${day(estimate.computeSince)}.`
+      : "";
   // Spend before the count is known only from health.json; without it, the note says so.
   const prior = m.config.prior_spend_usd;
-  const excluded = `${prior ? "" : `spend before ${fromDay(m.config, estimate.from)}, `}data transfer, snapshots, S3 backups and tax`;
-  const addresses = `${estimate.publicIpv4} public IPv4`;
+  const excluded = `${prior ? "" : `spend before ${fromDay(m.config, estimate.from)}, `}data transfer, snapshots, backups and tax`;
   const budget = m.config.budget_usd;
   const spent = m.config.prior_spend_usd + estimate.counted;
   const until = m.config.authorization_end
@@ -617,7 +642,7 @@ function spend(m: HealthViewModel): Row[] {
       {
         kind: "pair",
         label: "Spent so far:",
-        value: `${money(spent)} of $${budget} budget`,
+        value: `${money(spent)} / ${money(budget)}`,
       },
       {
         kind: "bar",
@@ -634,10 +659,9 @@ function spend(m: HealthViewModel): Row[] {
       kind: "pair",
       label: "Forecast:",
       value:
-        (percent === undefined
+        percent === undefined
           ? `${money(estimate.forecast)} by ${until}`
-          : `${money(estimate.forecast)} by ${until} · ${Math.round(percent)}% of budget`) +
-        ", if the host keeps running",
+          : `${money(estimate.forecast)} by ${until} · ${Math.round(percent)}% of budget`,
       // The forecast warns from 95 % of the budget and is critical above the budget.
       tone:
         percent === undefined
@@ -651,13 +675,14 @@ function spend(m: HealthViewModel): Row[] {
     {
       kind: "pair",
       label: countedLabel(m.config),
-      value: prior
-        ? `${money(estimate.counted)} · plus ${money(prior)} before ${fromDay(m.config, estimate.from)}, entered in health.json`
-        : money(estimate.counted),
+      value: money(estimate.counted),
     },
+    ...(prior
+      ? [{ kind: "pair", label: "Prior spending:", value: money(prior) } as Row]
+      : []),
     {
       kind: "note",
-      text: `Instance hours since ${since}, ${estimate.storageGib} GiB of disk and ${addresses} at list prices. Not counted: ${excluded}.`,
+      text: `Compute, storage and public IPv4 at list prices.${restarted} Forecast assumes continuous operation. Excludes ${excluded}.`,
     },
   );
   return rows;
@@ -732,7 +757,7 @@ function limits(m: HealthViewModel): Row[] {
         value:
           cpu === undefined
             ? `${w.cpu_used_cores.toFixed(1)} cores`
-            : `${Math.round(cpu)}% of ${cores(cpuCeiling!)} cores`,
+            : `${w.cpu_used_cores.toFixed(1)} / ${cores(cpuCeiling!)} cores`,
       },
       {
         kind: "bar",
@@ -742,7 +767,7 @@ function limits(m: HealthViewModel): Row[] {
         value:
           memory === undefined
             ? `${gib(w.memory_bytes)} GiB`
-            : `${gib(w.memory_bytes)} of ${gib(memoryCeiling!)} GiB`,
+            : `${gib(w.memory_bytes)} / ${gib(memoryCeiling!)} GiB`,
       },
       {
         kind: "bar",
@@ -750,8 +775,8 @@ function limits(m: HealthViewModel): Row[] {
         percent: tasks,
         value:
           tasks === undefined
-            ? `${w.tasks}`
-            : `${w.tasks} of ${w.tasks_max}`,
+            ? count(w.tasks)
+            : `${count(w.tasks)} / ${count(w.tasks_max!)}`,
       },
     ];
   });
@@ -761,13 +786,15 @@ function storage(m: HealthViewModel): Row[] {
   return hostSection(m, "Storage", (host) => {
     if (!Array.isArray(host.storage) || !host.storage.length)
       throw new Error("no storage reading");
-    // The host adds these rows only when it publishes a storage status.
+    // The host adds these rows only when it publishes a storage status. The last word of each row
+    // is the host's level for the item.
     const extra = (m.sample?.rows ?? [])
       .filter(([label]) => label === "Backup" || label === "Private disk")
       .map(([label, value]): Row => ({
         kind: "pair",
         label: label + ":",
         value,
+        tone: LEVEL_TONES[value.split(" · ").at(-1)!],
       }));
     return [
       ...host.storage.map((disk): Row => {
@@ -785,7 +812,7 @@ function storage(m: HealthViewModel): Row[] {
           kind: "bar",
           label: disk.label,
           percent,
-          value: `${gib(disk.used_bytes)} of ${gib(disk.total_bytes)} GiB`,
+          value: `${gib(disk.used_bytes)} / ${gib(disk.total_bytes)} GiB`,
         };
       }),
       ...extra,
@@ -795,63 +822,94 @@ function storage(m: HealthViewModel): Row[] {
 
 function network(m: HealthViewModel): Row[] {
   const net = m.sample?.host?.network;
-  const name = net && "interface" in net ? ` · ${net.interface}` : undefined;
-  return hostSection(
-    m,
-    "Network",
-    () => {
-      if (!net) throw new Error("not sampled");
-      if (failure(net) || !("interface" in net))
-        throw new Error(failure(net) || "invalid reading");
-      return [
-        {
-          kind: "pair",
-          label: "Received:",
-          value: `${formatBytes(net.rx_bytes_per_second)}/s now · ${formatBytes(net.rx_bytes)} since boot`,
-        },
-        {
-          kind: "pair",
-          label: "Sent:",
-          value: `${formatBytes(net.tx_bytes_per_second)}/s now · ${formatBytes(net.tx_bytes)} since boot`,
-        },
-      ];
-    },
-    name,
-  );
+  return hostSection(m, "Network", () => {
+    if (!net) throw new Error("not sampled");
+    if (failure(net) || !("interface" in net))
+      throw new Error(failure(net) || "invalid reading");
+    return [
+      {
+        kind: "pair",
+        label: "Received:",
+        value: `${formatBytes(net.rx_bytes_per_second)}/s now · ${formatBytes(net.rx_bytes)} since boot`,
+      },
+      {
+        kind: "pair",
+        label: "Sent:",
+        value: `${formatBytes(net.tx_bytes_per_second)}/s now · ${formatBytes(net.tx_bytes)} since boot`,
+      },
+    ];
+  });
 }
 
-function footer(m: HealthViewModel): Row[] {
-  const rows: Row[] = [];
+/** The tone that a row shows: a bar by its share, any other row by its own tone. */
+const rowTone = (row: Row) =>
+  row.kind === "bar" && row.percent !== undefined
+    ? severity(row.percent, row.tone ?? "accent")
+    : row.kind === "title"
+      ? undefined
+      : row.tone;
+const MISSING = /^(not available|not read|unavailable)/;
+
+/**
+ * The first line of the view. At its left, `Needs attention` and the label of each amber or orange value
+ * in the tone of the worst, or `No warnings`; at its right, the age of the health reading.
+ */
+function status(m: HealthViewModel, sections: Row[][]): Row {
   const sample = m.sample;
-  if (sample) {
-    const time = new Date(sample.sampled_at * 1000).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    });
-    // After a failed read, the band under the header names the cause; the readings are last known.
-    const known =
-      m.healthFreshness === "last-known" || m.status === "stale" || !!m.error;
-    const state = known
-      ? ` · ${LAST_KNOWN}`
-      : m.status === "live"
-        ? ""
-        : ` · ${m.status}`;
-    rows.push({
-      kind: "note",
-      text: `Sampled ${time} · ${age(m.now / 1000 - sample.sampled_at)}${state}`,
-      tone: known ? "warning" : "dim",
-      at: "start",
-    });
-  } else
-    rows.push({
-      kind: "note",
-      text: "Waiting for the first health reading",
-      tone: "dim",
-      at: "start",
-    });
-  return rows;
+  const names: string[] = [];
+  let worst: Tone = "warning";
+  let incomplete = false;
+  let label = "";
+  for (const row of sections.flat()) {
+    if (row.kind === "title" || row.kind === "status") continue;
+    if (MISSING.test(row.kind === "note" ? row.text : row.value))
+      incomplete = true;
+    if (row.kind === "note") continue;
+    // A bar without a label, such as the budget bar, belongs to the row above it.
+    if (row.label) label = row.label.replace(/:$/, "");
+    const tone = rowTone(row);
+    if (tone !== "warning" && tone !== "critical") continue;
+    const name = label === "Type" ? "Instance" : label;
+    if (!names.includes(name)) names.push(name);
+    if (tone === "critical") worst = tone;
+  }
+  const text = names.length
+    ? `Needs attention · ${names.join(" · ")}`
+    : `No warnings${incomplete ? " · some readings are not available" : ""}`;
+  const tone = names.length ? worst : "value";
+  if (!sample)
+    return {
+      kind: "status",
+      // Before any reading, the line says only that it waits.
+      text: m.spend ? text : "",
+      tone,
+      aside: ["Waiting for the first health reading"],
+      asideTone: "dim",
+    };
+  // After a failed read, the band under the header names the cause; the readings are last known.
+  const known =
+    m.healthFreshness === "last-known" || m.status === "stale" || !!m.error;
+  const ago = age(m.now / 1000 - sample.sampled_at);
+  const state = known
+    ? ` · ${LAST_KNOWN}`
+    : m.status === "live"
+      ? ""
+      : ` · ${m.status}`;
+  const short = `Last updated ${ago}${state}`;
+  // A last-known reading also gives its time of day, when the line has room for it.
+  const time = new Date(sample.sampled_at * 1000).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  return {
+    kind: "status",
+    text,
+    tone,
+    aside: known ? [`Last updated ${time} · ${ago}${state}`, short] : [short],
+    asideTone: known ? "warning" : "dim",
+  };
 }
 
 /**
@@ -903,6 +961,7 @@ export function healthLines(
     Math.min(BAR_MAX, width - valueColumn - GAP - Math.max(0, ...barValues)),
   );
   const pad = " ".repeat(INDENT);
+  let trailer: Span[][] = [];
   const render = (row: Row): Span[][] => {
     switch (row.kind) {
       case "title":
@@ -924,6 +983,30 @@ export function healthLines(
         return wrap(row.text, Math.max(8, width - start)).map((text) => [
           { text: " ".repeat(start) + text, tone: row.tone ?? "dim" },
         ]);
+      }
+      case "status": {
+        if (!row.text)
+          return row.aside.map((text) => [{ text, tone: row.asideTone }]);
+        const head: Span = { text: row.text, tone: row.tone };
+        const aside = row.aside.find(
+          (text) => row.text.length + GAP + text.length <= width,
+        );
+        if (aside !== undefined)
+          return [
+            [
+              head,
+              {
+                text: " ".repeat(width - row.text.length - aside.length),
+                tone: "value",
+              },
+              { text: aside, tone: row.asideTone },
+            ],
+          ];
+        // Without room, the age goes to the last line of the view in its shortest form.
+        trailer = row.aside
+          .slice(-1)
+          .map((text) => [{ text, tone: row.asideTone }]);
+        return [[head]];
       }
       case "pair":
         return wrap(row.value, valueWidth).map((text, i) => [
@@ -955,7 +1038,10 @@ export function healthLines(
       }
     }
   };
-  const blocks = [...sections, footer(m)].map((rows) => rows.flatMap(render));
+  const blocks = [[status(m, sections)], ...sections].map((rows) =>
+    rows.flatMap(render),
+  );
+  if (trailer.length) blocks.push(trailer);
   const lines = blocks.flat();
   if (lines.length + blocks.length - 1 > height) return lines;
   return blocks.flatMap((block, i) =>
