@@ -1555,7 +1555,10 @@ export class App {
       return;
     }
     this.auxiliaryPending = true;
-    const name = `shell-${crypto.randomUUID().slice(0, 8)}`;
+    // A shell from a temp shell is temp too, and ends with it.
+    const name = source.temp
+      ? this.nextTempName()
+      : `shell-${crypto.randomUUID().slice(0, 8)}`;
     this.startPending(source);
     let shell: Shell | undefined;
     try {
@@ -1564,6 +1567,7 @@ export class App {
         if (this.disposed) return;
         shell = this.startShell(name, true, homedir(), prepared.command);
         if (!shell) return;
+        shell.temp = source.temp;
         shell.cwd = prepared.source.cwd;
         // Keep the new shell unfocused until its identity is verified.
         // Observe the newly created session. Do not retry the creation command.
@@ -1589,6 +1593,10 @@ export class App {
       } else {
         shell = this.startShell(name, false, source.cwd);
         if (!shell) return;
+        if (source.temp) {
+          shell.temp = true;
+          shell.tempParent = source.name;
+        }
         this.pair = [source, shell];
         this.active = this.shells.indexOf(shell);
         this.show("shell");
@@ -2687,6 +2695,8 @@ export class App {
       if (runningProgram(shell.child.pid))
         this.notify(`${shell.name} kept · a program runs · x ends`);
       else this.closeLocal(shell, `ended ${shell.name}`);
+      for (const child of this.shells.filter((s) => s.tempParent === shell.name))
+        this.leaveTemp(child);
     } else if (shell.remote) this.leaveHost(shell.remote);
   }
   /** The host temp sessions opened from `ref` with Shell here. */

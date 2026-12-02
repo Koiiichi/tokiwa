@@ -154,3 +154,53 @@ test("Shift+t runs the host temp action, and the search lists both temp shells",
     p.t.renderer.destroy();
   }
 });
+
+test("n on a local temp shell opens a temp child listed under it that ends with it", async () => {
+  const p = await temps([]);
+  try {
+    p.app.startTempLocal();
+    const source = p.app.shells[p.app.active];
+    await p.app.shellHere();
+    const child = p.app.shells[p.app.active];
+    expect(child.name).toBe("temp-2");
+    expect(child.temp).toBe(true);
+    expect(child.tempParent).toBe("temp-1");
+    const temp = p.app.sessionTree().filter((e) => e.kind === "session");
+    expect(temp.map((e) => (e.kind === "session" ? [e.item.name, e.child] : []))).toEqual([
+      ["temp-1", false],
+      ["temp-2", true],
+    ]);
+    // Both are idle: leaving the pair ends the source and its child.
+    p.app.leaveTemp(source);
+    await Bun.sleep(60);
+    expect(p.app.shells).toEqual([]);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("n on a host temp shell names the child temp-N and marks its view temp", async () => {
+  const p = await temps([]);
+  const source = p.app.startShell("temp-1", true, "/tmp", ["/bin/sh", "-c", "exec cat"])!;
+  source.temp = true;
+  source.remote = row("temp-1", 7, { temp: true });
+  p.app.active = p.app.shells.indexOf(source);
+  let asked = "";
+  p.app.backend.shellCommand = async (_ref, name) => {
+    asked = name;
+    return { command: ["/bin/sh", "-c", "exec cat"], source: source.remote! };
+  };
+  p.app.backend.sessions = async () => [
+    row("temp-1", 7, { temp: true }),
+    row(asked, 8, { temp: true, parent: "$7" }),
+  ];
+  try {
+    await p.app.shellHere();
+    const child = p.app.shells[p.app.active];
+    expect(asked).toBe("temp-2");
+    expect(child.temp).toBe(true);
+    expect(child.remote?.identity).toBe("1:$8:1");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
