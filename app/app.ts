@@ -309,7 +309,15 @@ export type Shell = {
   endedAt?: number;
   /** True after this app asked tmux to detach the view. */
   detaching?: boolean;
+  /** A temp shell: it lists in the temp group and ends when the owner leaves it. */
+  temp?: boolean;
+  /** The name of the local temp shell that this local temp shell was opened from. */
+  tempParent?: string;
 };
+
+const TEMP_GROUP = "temp";
+/** A row of the temp group: a host temp session, or a temp view on the Mac or the host. */
+const isTempRow = (r: SessionRow) => !!(r.ref?.temp || r.shell?.temp);
 
 export class App {
   backend: BackendClient;
@@ -3978,8 +3986,9 @@ export class App {
     this.show("shell");
   }
 
-  /** The group title of a view: its project directory, or the local group. */
+  /** The group title of a view: its project directory, the temp group, or the local group. */
   rowTitle(shell: Shell) {
+    if (shell.temp || shell.remote?.temp) return TEMP_GROUP;
     if (shell.remote) return projectTitle(shell.remote.project);
     return shell.remoteName ? projectTitle(shell.cwd) : groups.name;
   }
@@ -4029,17 +4038,34 @@ export class App {
    */
   sessionTree(): TreeEntry<SessionRow>[] {
     const named = (s: Shell) => s.remote?.name ?? s.remoteName;
-    const remote = this.remoteRows().filter(
+    const shown = this.remoteRows().filter(
       (r) => r.shell || !r.ref || !isBackground(r.ref),
     );
+    const remote = shown.filter((r) => !isTempRow(r));
     const local = this.shells
-      .filter((s) => !named(s))
+      .filter((s) => !named(s) && !s.temp)
       .map((shell): SessionRow => ({
         name: shell.name,
         project: "",
         title: groups.name,
         shell,
       }));
+    // A temp shell joins no project: the Mac and host temp shells list together, after local.
+    const temp = [
+      ...this.shells
+        .filter((s) => !named(s) && s.temp)
+        .map((shell): SessionRow => ({
+          name: shell.name,
+          project: "",
+          title: TEMP_GROUP,
+          id: shell.name,
+          parent: shell.tempParent,
+          shell,
+        })),
+      ...shown
+        .filter(isTempRow)
+        .map((r) => ({ ...r, project: "", title: TEMP_GROUP })),
+    ];
     const tree = projectTree(
       remote,
       Object.keys(this.backend.projects),
@@ -4061,7 +4087,23 @@ export class App {
           child: false,
         })),
       );
+    if (temp.length)
+      tree.push(
+        ...projectTree(temp).map((e) =>
+          e.kind === "project" ? { ...e, title: TEMP_GROUP } : e,
+        ),
+      );
     return tree;
+  }
+  /** The smallest free `temp-N` among the Mac views and the host sessions, temp or not. */
+  nextTempName() {
+    const used = new Set([
+      ...this.shells.map((s) => s.name),
+      ...this.remoteSessions.map((r) => r.name),
+    ]);
+    let n = 1;
+    while (used.has(`temp-${n}`)) n++;
+    return `temp-${n}`;
   }
   sessionRows(): SessionRow[] {
     return this.sessionTree().flatMap((e) =>
@@ -4131,6 +4173,8 @@ export class App {
     if (STATUS_WORD[state]) return STATUS_WORD[state];
     if (ref?.frozen) return "frozen";
     if (ref?.agent) return ref.agent.state;
+    // A temp row says where it runs in place of `shell`: the temp group holds both kinds.
+    if (isTempRow(row)) return row.ref || row.shell?.remoteName ? "host" : "mac";
     return ref && runsOnlyShell(ref) ? "shell" : "";
   }
   rowSignature() {

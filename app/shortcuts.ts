@@ -51,7 +51,14 @@ export const KEYMAP: Binding[] = [
     id: "local-shell",
     group: "Workspace",
     key: "t",
-    label: "New local shell",
+    label: "Temp shell (Mac)",
+    direct: true,
+  },
+  {
+    id: "temp-host",
+    group: "Workspace",
+    key: "T",
+    label: "Temp shell (host)",
     direct: true,
   },
   {
@@ -191,6 +198,11 @@ export function directKey(key: {
   shift?: boolean;
 }) {
   if (key.ctrl || key.meta) return undefined;
+  // An upper-case binding takes Shift with its letter; any other letter matches with or without Shift.
+  const upper = KEYMAP.find(
+    (b) => b.direct && /^[A-Z]$/.test(b.key) && key.sequence === b.key,
+  );
+  if (upper) return upper;
   return KEYMAP.find(
     (b) =>
       b.direct &&

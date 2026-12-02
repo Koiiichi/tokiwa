@@ -374,7 +374,7 @@ test("the empty search lists common actions by category and no sessions", async 
       "Sessions",
       "Health",
       "Shell here",
-      "New local shell",
+      "Temp shell (Mac)",
       "Keyboard shortcuts",
       "Quit",
     ]);

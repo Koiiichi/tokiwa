@@ -33,6 +33,20 @@ test("a direct key finds its binding only without Ctrl or Alt", () => {
   expect(directKey({ name: "]", sequence: "]" })?.id).toBe("other-pane");
 });
 
+test("Shift+t opens a temp host shell and t a temp Mac shell", () => {
+  expect(directKey({ name: "t", sequence: "t" })?.id).toBe("local-shell");
+  expect(directKey({ name: "t", sequence: "T", shift: true })?.id).toBe(
+    "temp-host",
+  );
+  // A letter without its own upper-case binding still matches with Shift.
+  expect(directKey({ name: "g", sequence: "G", shift: true })?.id).toBe(
+    "local-group",
+  );
+  const labels = Object.fromEntries(KEYMAP.map((b) => [b.id, b.label]));
+  expect(labels["local-shell"]).toBe("Temp shell (Mac)");
+  expect(labels["temp-host"]).toBe("Temp shell (host)");
+});
+
 test("the sheet lists every key and fits each width", () => {
   for (const [width, columns] of [
     [152, 4],
