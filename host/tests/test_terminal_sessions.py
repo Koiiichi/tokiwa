@@ -1600,12 +1600,26 @@ class TempEnd(ModelHelpers, Server):
         self.helper('temp', 'temp-1')
         self.tm('new-window', '-t', '=temp-1:')
         self.tm('send-keys', '-t', '=temp-1:1', 'sleep 30', 'Enter')
-        for _ in range(100):
-            if 'sleep' in self.tm('list-panes', '-s', '-t', '=temp-1', '-F', '#{pane_current_command}').stdout:
-                break
-            time.sleep(.05)
+        self.wait_for_child('temp-1')
         self.assertEqual(self.end_temp('temp-1'), 'kept')
         self.assertTrue(self.alive('temp-1'))
+
+    def test_end_temp_keeps_a_temp_session_with_a_background_job(self):
+        self.helper('temp', 'temp-1')
+        self.screen('temp-1', 'tokiwa:')
+        self.tm('send-keys', '-t', '=temp-1:', 'sleep 30 &', 'Enter')
+        self.wait_for_child('temp-1')
+        self.assertEqual(self.end_temp('temp-1'), 'kept')
+        self.assertTrue(self.alive('temp-1'))
+
+    def wait_for_child(self, name):
+        """Wait until a pane shell of the session has a child process."""
+        for _ in range(200):
+            pids = self.tm('list-panes', '-s', '-t', '=' + name, '-F', '#{pane_pid}').stdout.split()
+            if any(subprocess.run(['pgrep', '-P', pid], capture_output=True).returncode == 0 for pid in pids):
+                return
+            time.sleep(.05)
+        self.fail(f'No pane of {name} started a child process.')
 
     def test_end_temp_refuses_a_session_without_the_mark(self):
         self.helper('ensure', 'regular')

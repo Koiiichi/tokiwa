@@ -1507,6 +1507,12 @@ PY_SNAPSHOT
   # The answer is one word: ended, kept or gone.
   tm has-session -t "=$name" 2>/dev/null || { printf 'gone\n'; exit; }
   session_id=${extra#*:}; session_id=${session_id%%:*}
+  # A pane shell with a child process runs a job: in the foreground, or in the background (cmd &,
+  # nohup cmd &), where the prompt looks idle. Ending the shell would stop or orphan it. A program
+  # that detached itself (setsid, a daemon) is no child, and it outlives the shell anyway.
+  while read -r dead pid; do
+   [[ $dead == 1 ]] || ! pgrep -P "$pid" >/dev/null || { printf 'kept\n'; exit; }
+  done < <(tm list-panes -s -t "=$name" -F '#{pane_dead} #{pane_pid}')
   # Empty when every live pane runs a shell; the shells are those of SHELLS in app/sessions.ts.
   busy='#{W:#{P:#{?pane_dead,,#{?#{m/r:^-?(bash|zsh|sh|dash|fish|ksh|tcsh|csh)$,#{pane_current_command}},,x}}}}'
   condition="#{&&:#{==:#{pid}:#{session_id}:#{session_created},$extra},#{&&:#{==:#{@tokiwa_temp},1},#{==:$busy,}}}"
