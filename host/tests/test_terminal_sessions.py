@@ -577,6 +577,39 @@ class SessionModel(ModelHelpers, Server):
         self.assertEqual(rows['child']['parent'], rows['agent']['identity'].split(':')[1])
         self.assertEqual(rows['agent']['parent'], '')
 
+    def test_a_temp_session_has_the_mark_and_no_project(self):
+        self.helper('temp', 'temp-1')
+        row = self.rows()['temp-1']
+        self.assertIs(row['temp'], True)
+        self.assertTrue(row['managed'])
+        self.assertEqual(row['project'], row['cwd'])
+        self.assertEqual(self.tm('show-options', '-qv', '-t', '=temp-1:', '@tokiwa_project').stdout, '')
+        self.assertFalse((Path(self.temp.name) / 'state' / 'projects.json').exists())
+        self.helper('ensure', 'regular')
+        self.assertIs(self.rows()['regular']['temp'], False)
+
+    def test_a_shell_from_a_temp_session_is_temp_and_has_no_project(self):
+        self.helper('temp', 'temp-1')
+        self.helper('new', 'temp-2', 'temp-1')
+        rows = self.rows()
+        self.assertIs(rows['temp-2']['temp'], True)
+        self.assertEqual(rows['temp-2']['parent'], rows['temp-1']['identity'].split(':')[1])
+        self.assertEqual(self.tm('show-options', '-qv', '-t', '=temp-2:', '@tokiwa_project').stdout, '')
+
+    def test_a_project_move_clears_the_temp_mark(self):
+        self.helper('temp', 'temp-1')
+        self.assertEqual(self.helper('project', 'temp-1', self.b64('team/api')).returncode, 0)
+        row = self.rows()['temp-1']
+        self.assertIs(row['temp'], False)
+        self.assertEqual(row['project'], 'team/api')
+
+    def test_an_existing_name_refuses_temp(self):
+        self.helper('ensure', 'temp-1')
+        result = self.helper('temp', 'temp-1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('This session exists', result.stderr)
+        self.assertIs(self.rows()['temp-1']['temp'], False)
+
     def test_a_project_is_a_name_path_and_moves_and_nests_by_relabel(self):
         for name in ['claude-a', 'claude-b', 'codex']:
             self.helper('ensure', name)
@@ -1544,6 +1577,75 @@ class CoreState(Pty, ModelHelpers, Server):
         self.assertEqual(self.state('other')['writable_clients'], 1)
         # The identity decides, not the name: another identity under the name counts nothing.
         self.assertEqual(self.state('lead', '1:$99:1')['writable_clients'], 0)
+
+
+class TempEnd(ModelHelpers, Server):
+    """`end-temp` ends a temp session only while every pane runs only a shell, in one tmux queue."""
+
+    def end_temp(self, name, identity=None):
+        identity = identity or self.rows()[name]['identity']
+        result = self.helper('end-temp', name, identity)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def alive(self, name):
+        return self.tm('has-session', '-t', '=' + name).returncode == 0
+
+    def test_end_temp_ends_an_idle_temp_session(self):
+        self.helper('temp', 'temp-1')
+        self.assertEqual(self.end_temp('temp-1'), 'ended')
+        self.assertFalse(self.alive('temp-1'))
+
+    def test_end_temp_keeps_a_temp_session_that_runs_a_program(self):
+        self.helper('temp', 'temp-1')
+        self.tm('new-window', '-t', '=temp-1:')
+        self.tm('send-keys', '-t', '=temp-1:1', 'sleep 30', 'Enter')
+        for _ in range(100):
+            if 'sleep' in self.tm('list-panes', '-s', '-t', '=temp-1', '-F', '#{pane_current_command}').stdout:
+                break
+            time.sleep(.05)
+        self.assertEqual(self.end_temp('temp-1'), 'kept')
+        self.assertTrue(self.alive('temp-1'))
+
+    def test_end_temp_refuses_a_session_without_the_mark(self):
+        self.helper('ensure', 'regular')
+        self.assertEqual(self.end_temp('regular'), 'kept')
+        self.assertTrue(self.alive('regular'))
+        self.helper('temp', 'temp-1')
+        identity = self.rows()['temp-1']['identity']
+        self.helper('project', 'temp-1', self.b64('team'))
+        self.assertEqual(self.end_temp('temp-1', identity), 'kept')
+        self.assertTrue(self.alive('temp-1'))
+
+    def test_end_temp_refuses_a_replaced_identity(self):
+        self.helper('temp', 'temp-1')
+        old = self.rows()['temp-1']['identity']
+        self.tm('kill-session', '-t', '=temp-1')
+        self.helper('temp', 'temp-1')
+        self.assertEqual(self.end_temp('temp-1', old), 'kept')
+        self.assertTrue(self.alive('temp-1'))
+
+    def test_end_temp_of_a_missing_session_says_gone(self):
+        self.assertEqual(self.end_temp('temp-1', '1:$1:1'), 'gone')
+
+    def test_end_temp_rejects_a_bad_identity(self):
+        self.assertNotEqual(self.helper('end-temp', 'temp-1', 'bad;id').returncode, 0)
+
+    def test_temp_ends_old_unattached_temp_sessions(self):
+        self.helper('temp', 'temp-1')
+        self.helper('ensure', 'regular')
+        time.sleep(1.1)
+        # A limit of 0 seconds makes every unattached temp session old.
+        self.env['TOKIWA_TEMP_IDLE_SECONDS'] = '0'
+        self.helper('temp', 'temp-2')
+        self.assertFalse(self.alive('temp-1'))
+        self.assertTrue(self.alive('regular'))
+        self.assertTrue(self.alive('temp-2'))
+
+    def test_temp_keeps_recent_temp_sessions(self):
+        self.helper('temp', 'temp-1')
+        self.helper('temp', 'temp-2')
+        self.assertTrue(self.alive('temp-1'))
 
 
 class EndGuard(Pty, ModelHelpers, Server):

@@ -845,6 +845,18 @@ esac
         self.assertNotIn('check-clients', self.calls())
         self.assertNotIn('terminal-session.sh state', self.calls())
 
+    def test_end_temp_runs_as_a_run_command_with_name_and_identity(self):
+        result = self.run_cli('end-temp', 'temp-1', '1:$2:3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("terminal-session.sh end-temp temp-1 '1:$2:3'\"", self.calls())
+        self.assertNotIn('start-session', self.calls())
+
+    def test_end_temp_refuses_bad_arguments_before_aws(self):
+        for args in [('end-temp', 'temp-1'), ('end-temp', 'temp-1', 'bad;id'), ('end-temp', 'bad;name', '1:$2:3'),
+                     ('end-temp', 'temp-1', '1:$2:3', 'extra')]:
+            self.assertNotEqual(self.run_cli(*args).returncode, 0, args)
+        self.assertFalse((self.home / 'calls').exists())
+
     def test_end_refuses_bad_arguments_before_aws(self):
         for args in [('end',), ('end', 'lead'), ('end', 'lead', 'x;y'), ('end', 'lead', '1:$2:3', '--force'),
                      ('end', 'lead', '1:$2:3', '--attached-ok', 'more'), ('end', 'bad name', '1:$2:3')]:
@@ -919,6 +931,17 @@ esac
         calls = (self.home / 'calls').read_text()
         self.assertIn('start-session', calls)
         self.assertIn("terminal-session.sh attach backend '123:$4:567' || {", calls)
+
+    def test_temp_uses_the_interactive_path_with_one_name(self):
+        self.run_cli_in_terminal('temp', 'temp-1')
+        calls = (self.home / 'calls').read_text()
+        self.assertIn('start-session', calls)
+        self.assertIn('terminal-session.sh temp temp-1 ||', calls)
+
+    def test_temp_needs_exactly_one_valid_name(self):
+        for args in [('temp',), ('temp', 'temp-1', 'extra'), ('temp', 'bad;name')]:
+            self.assertNotEqual(self.run_cli(*args).returncode, 0, args)
+        self.assertFalse((self.home / 'calls').exists())
 
     def test_attach_without_identity_is_unchanged(self):
         self.run_cli_in_terminal('attach', 'backend')
