@@ -341,6 +341,21 @@ export class BackendClient {
     if (answer === "ended" || answer === "kept" || answer === "gone") return answer;
     throw new Error("The workstation gave an unexpected answer to the end of a temp shell.");
   }
+  /**
+   * The same end as `endTemp`, in a process that outlives this app and is not one of its calls, so
+   * that quit does not wait for the host and `close` does not stop the request.
+   */
+  endTempAfterQuit(ref: SessionRef) {
+    const args = ["end-temp", sessionName(ref.name), ref.identity];
+    if (this.runner) {
+      this.runner(args).catch(() => {});
+      return;
+    }
+    Bun.spawn(
+      ["/bin/sh", "-c", 'nohup "$0" "$@" >/dev/null 2>&1 &', this.launcher, ...args],
+      { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+    );
+  }
   /** The command that signs in to AWS. It runs in a local view, because it needs a terminal. */
   loginCommand() {
     return [this.launcher, "login"];

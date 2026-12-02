@@ -2269,6 +2269,11 @@ export class App {
         ? new Map(this.remoteSessions.map((r) => [r.name, r]))
         : new Map();
       this.remoteSessions = this.keepCreated(rows, started);
+      // A host temp session that moved to a project is a regular session now: its view stays.
+      for (const shell of this.shells) {
+        const ref = shell.remote && rows.find((r) => r.identity === shell.remote!.identity);
+        if (shell.temp && ref && !ref.temp) shell.temp = false;
+      }
       // A seen bell stays hidden until the host reports the session without a bell.
       for (const [name, identity] of this.acknowledged) {
         const ref = rows.find((r) => r.name === name);
@@ -2682,7 +2687,34 @@ export class App {
       if (runningProgram(shell.child.pid))
         this.notify(`${shell.name} kept · a program runs · x ends`);
       else this.closeLocal(shell, `ended ${shell.name}`);
-    }
+    } else if (shell.remote) this.leaveHost(shell.remote);
+  }
+  /** The host temp sessions opened from `ref` with Shell here. */
+  tempChildren(ref: SessionRef) {
+    const id = ref.identity.split(":")[1];
+    return this.remoteSessions.filter((r) => r.temp && r.parent === id);
+  }
+  /**
+   * Ask the host to end a host temp session and its temp children, without waiting: the host ends
+   * each one only while it runs only shells. The view of an ended session closes when its
+   * transport ends.
+   */
+  leaveHost(ref: SessionRef) {
+    for (const r of [ref, ...this.tempChildren(ref)])
+      this.backend.endTemp(r).then(
+        (answer) => {
+          if (this.disposed) return;
+          this.notify(
+            answer === "kept"
+              ? `${r.name} kept · a program runs · x ends`
+              : `ended ${r.name}`,
+          );
+          void this.refreshSessions();
+        },
+        (error) => {
+          if (!this.disposed) this.actionFailed(`end ${r.name}`, error);
+        },
+      );
   }
   /** `p` on a local temp shell: it becomes a regular local shell that stays until it is closed. */
   keepTemp(shell: Shell) {
@@ -4053,6 +4085,12 @@ export class App {
     const end = shell.detaching
       ? "detached"
       : transportEnd(shell.startupOutput ?? "");
+    if (remote && end && !this.disposed && shell.temp) {
+      // A detach leaves a host temp shell; any other end means that its session ended.
+      this.closeEndedView(shell, end === "detached" ? undefined : `ended ${shell.name}`);
+      if (end === "detached" && shell.remote) this.leaveHost(shell.remote);
+      return;
+    }
     if (remote && end && !this.disposed) {
       const name = shell.remote?.name ?? shell.name;
       this.closeEndedView(
@@ -5551,6 +5589,11 @@ export class App {
     clearTimeout(this.sampleTimer);
     clearTimeout(this.sessionTimer);
     this.history.stopped = true;
+    // Quit does not wait for the host: each host temp session ends in a process of its own.
+    for (const shell of this.shells)
+      if (shell.temp && shell.remote)
+        for (const ref of [shell.remote, ...this.tempChildren(shell.remote)])
+          this.backend.endTempAfterQuit(ref);
     this.backend.close();
     this.renderer.keyInput.off("keypress", this.key);
     this.renderer.off("resize", this.resize);
