@@ -48,13 +48,13 @@ These do **not** leave it: Health, the shortcuts sheet and the search, which rep
 
 **On the Mac**, the check is instant, so leaving asks in place:
 
-- With only the shell in the foreground, the temp shell ends at once. The footer says `ended temp-2`.
-- With another program in the foreground, its row asks, in the form of the existing end question: `end temp-2? a program runs · enter ends · esc stays`. Enter ends it and completes the action. Esc cancels the action and keeps the temp shell in its pane. Any other key withdraws the question and cancels the action, as the end question does today. For Quit, the existing quit question names the local temp shells that run a program, with the other local shells.
+- With no program in the shell, in the foreground or in the background (`cmd &`), the temp shell ends at once. The footer says `ended temp-2`.
+- With a program, in the foreground or in the background, its title asks, in the form of the existing end question: `end temp-2? a program runs · enter ends · esc stays`. Enter ends it and completes the action. Esc cancels the action and keeps the temp shell in its pane. Any other key withdraws the question and cancels the action, as the end question does today. For Quit, the existing quit question names the local temp shells that run a program, with the other local shells.
 
 **On the host**, a check costs an AWS round trip of a few seconds, so the action never waits (owner decision):
 
 - The switch, detach, close or quit happens at once.
-- In the background, the app asks the host to end the session only when the shell is the foreground of every pane. The host checks and ends in one step, with the identity check, so the state cannot change between them.
+- In the background, the app asks the host to end the session only when no pane shell runs a program, in the foreground or in the background. The host checks and ends in one step, with the identity check, so the state cannot change between them.
 - When a program runs, the host keeps the session. It stays in `temp`, and the footer says `temp-2 kept · a program runs · x ends`. The owner attaches it again or ends it with `x`.
 - When the request fails (for example, the network is down), the row stays in `temp`, and the footer names the failure.
 - On Quit, the app sends these requests and does not wait for them, as it never waits for a launcher call to quit. A request that does not reach the host leaves the session in `temp` for the next start, and the 24-hour end covers it after that.
@@ -90,6 +90,9 @@ Temp shells are named `temp-N`, with the smallest N that no temp shell uses, cou
 The owner chose A.
 
 ## Decisions by the owner
+
+- A program counts also when it runs in the background of the shell (`cmd &`, `nohup cmd &`): the test is a child process of the pane shell, as terminal emulators test it before they close a tab (2026-12-01).
+- The word for this computer is `local`, not `Mac`: `Temp shell (local)`, and `local` on the row (2026-12-01).
 
 - Leaving means detach, a switch to another session, or a quit (2026-12-01).
 - Leaving with a running program asks first; with only a shell, it ends at once. A long job belongs in a regular session (2026-12-01).
