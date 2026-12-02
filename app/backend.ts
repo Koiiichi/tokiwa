@@ -36,6 +36,8 @@ export interface SessionRef {
   parent?: string;
   /** True when Tokiwa made the session. A host helper without this field leaves it out. */
   managed?: boolean;
+  /** True for a temp session: it belongs to no project, and the app ends it when the owner leaves it. */
+  temp?: boolean;
 }
 /**
  * A session that a program started for its own work, for example a watcher or a bridge. Tokiwa
@@ -280,6 +282,7 @@ export class BackendClient {
         throw new Error("The session identity is invalid.");
       r.bell = r.bell === true;
       r.parent = typeof r.parent === "string" ? r.parent : "";
+      r.temp = r.temp === true;
     }
     return rows;
   }
@@ -317,6 +320,55 @@ export class BackendClient {
       command: [this.launcher, "new", name, "--from", current.name],
       source: current,
     };
+  }
+  /**
+   * The command that starts a temp session on the host and attaches it. With `source`, the session
+   * opens in the directory of the source and lists under it.
+   */
+  async tempCommand(name: string, source?: SessionRef) {
+    sessionName(name);
+    const rows = await this.sessions();
+    if (rows.some((s) => s.name === name))
+      throw new Error("The temp shell name already exists. No session was started.");
+    if (source && !rows.some((s) => s.name === source.name && s.identity === source.identity))
+      throw new Error("The source session changed. No temp shell was started.");
+    return source
+      ? [this.launcher, "temp", name, "--from", sessionName(source.name)]
+      : [this.launcher, "temp", name];
+  }
+  /**
+   * End a temp session only while it runs only shells. The host checks the identity and the panes in
+   * one step, so no snapshot is read first. `kept` means that a program runs or the session is no
+   * longer the temp session with that identity; `gone` means that it already ended.
+   */
+  async endTemp(ref: SessionRef): Promise<"ended" | "kept" | "gone"> {
+    const answer = (await this.call(["end-temp", sessionName(ref.name), ref.identity]))
+      .trim()
+      .split("\n")
+      .at(-1);
+    if (answer === "ended" || answer === "kept" || answer === "gone") return answer;
+    throw new Error("The workstation gave an unexpected answer to the end of a temp shell.");
+  }
+  /**
+   * The same end as `endTemp`, in a process that outlives this app and is not one of its calls, so
+   * that quit does not wait for the host and `close` does not stop the request.
+   */
+  endTempAfterQuit(ref: SessionRef) {
+    const args = ["end-temp", sessionName(ref.name), ref.identity];
+    if (this.runner) {
+      this.runner(args).catch(() => {});
+      return;
+    }
+    Bun.spawn(
+      ["/bin/sh", "-c", 'nohup "$0" "$@" >/dev/null 2>&1 &', this.launcher, ...args],
+      {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        // As for the other calls of the app, the host's audit log names the app.
+        env: { ...process.env, TOKIWA_VIA: process.env.TOKIWA_VIA ?? "app" },
+      },
+    );
   }
   /** The command that signs in to AWS. It runs in a local view, because it needs a terminal. */
   loginCommand() {

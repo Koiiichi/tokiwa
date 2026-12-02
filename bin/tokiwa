@@ -46,6 +46,9 @@ Open the dashboard. Use attach NAME to enter a terminal directly.
   attach NAME [IDENTITY]
                 Attach to an existing terminal; with IDENTITY, only that exact session
   new NAME --from SOURCE  Open a shell in SOURCE’s current directory
+  temp NAME [--from SOURCE]
+                Create a temp terminal in no project and attach; the app ends it when you leave it.
+                With --from, it opens in SOURCE’s current directory and lists under SOURCE
   project NAME PROJECT  Put a session in a project: a name path such as studio/api, or a directory
   create NAME (--dir DIRECTORY | --folder FOLDER) [--subfolder NAME] [--project PROJECT] [--run COMMAND]
                 Create a session in a directory, or in a new folder in the workbench folder;
@@ -181,6 +184,10 @@ if [[ $mode == agent ]]; then
  name=${2:-}
 fi
 case "$mode" in
+ end-temp)
+  # The app's end of a temp session: the host ends it only while it runs only shells.
+  [[ $# -eq 3 && $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ && $3 =~ ^[0-9]+:\$[0-9]+:[0-9]+$ ]] || fail 'Use end-temp NAME IDENTITY.'
+  extra=$3 ;;
  --end-confirmed)
   [[ $# -eq 3 && $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ && $3 =~ ^[0-9]+:\$[0-9]+:[0-9]+$ ]] || fail 'A confirmed session identity is required.'
   # A confirmed end sends what it always sent: no check for a client.
@@ -291,6 +298,10 @@ print(hashlib.sha256(data).hexdigest(), len(data))
   extra=$3
   # The host refuses an attached session when it gets check-clients; --attached-ok sends no flag.
   [[ $# -eq 4 ]] || lines=check-clients ;;
+ temp)
+  [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]] && { [[ $# -eq 2 ]] || [[ $# -eq 4 && $3 == --from && $4 =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]]; } ||
+   fail 'Use temp NAME [--from SOURCE], with session names of 1 to 48 letters, digits, hyphens or underscores.'
+  [[ $# -eq 2 ]] || extra=$4 ;;
  new|attach|view|project)
   [[ $# -ge 2 && $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]] || fail 'Use a session name of 1 to 48 letters, digits, hyphens or underscores. Start with a letter or digit.'
   if [[ $mode == new && $# -eq 4 && $3 == --from ]]; then
@@ -582,7 +593,7 @@ case "$mode" in
  --check) mode=status ;;
  --snapshot) mode=snapshot ;;
 esac
-if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot || $mode == project || $mode == health || $mode == end || $mode == claim || $mode == release || $mode == create || $mode == relabel || $mode == forget-project || $mode == name || $mode == rename || $mode == capture || $mode == secrets || $mode == secret-remove || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image || $mode == agent-read || $mode == audit || $mode == digest || $mode == commands || $mode == run || $mode == run-status || $mode == input-cert ]]; then
+if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot || $mode == project || $mode == health || $mode == end || $mode == end-temp || $mode == claim || $mode == release || $mode == create || $mode == relabel || $mode == forget-project || $mode == name || $mode == rename || $mode == capture || $mode == secrets || $mode == secret-remove || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image || $mode == agent-read || $mode == audit || $mode == digest || $mode == commands || $mode == run || $mode == run-status || $mode == input-cert ]]; then
  remote="systemctl is-active --quiet cloud-workbench.service user@2200.service && $helper $mode"
  [[ $mode != health ]] || remote="$helper health"
  if [[ -n $name ]]; then

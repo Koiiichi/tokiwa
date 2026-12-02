@@ -76,15 +76,15 @@ if [[ $mode == transfer-in || $mode == transfer-out ]]; then
 fi
 [[ $# -le 3 || ( ( $mode == capture || $mode == agent-read ) && $# -le 6 ) || ( ( $mode == agent-wait || $mode == end || $mode == claim ) && $# -le 4 ) || ( ( $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image ) && $# -le 5 ) ]] || fail 'Too many arguments.'
 case "$mode" in
- new|attach|view|ensure|project|end|create|rename|capture|interrupt|freeze|resume|state|claim|release|agent-state|agent-wait|agent-send|agent-read|agent-answer|agent-relaunch|paste-image) valid_name "$name" || fail 'Use a session name of 1 to 48 letters, digits, hyphens or underscores. Start with a letter or digit.' ;;
+ new|temp|attach|view|ensure|project|end|end-temp|create|rename|capture|interrupt|freeze|resume|state|claim|release|agent-state|agent-wait|agent-send|agent-read|agent-answer|agent-relaunch|paste-image) valid_name "$name" || fail 'Use a session name of 1 to 48 letters, digits, hyphens or underscores. Start with a letter or digit.' ;;
  name) [[ -z $name ]] || valid_prompt_name "$name" || fail 'Use a name of 1 to 24 letters, digits, hyphens or underscores. Start with a letter or digit.' ;;
  relabel|forget-project) [[ $name =~ ^[A-Za-z0-9+/=]+$ && ${#name} -le 2000 && -z $extra ]] || fail 'The project move is invalid.' ;;
  health|shell|sessions|status|snapshot|secrets|audit|digest) [[ -z $name ]] || fail 'This command does not accept a session name.' ;;
  secret|secret-remove) valid_secret "$name" || fail 'Use a secret name of letters, digits and underscores. PATH, HOME, SHELL, USER, LOGNAME, PWD, BROWSER, PS1 and names that start with TOKIWA_ or TMUX are refused.' ;;
  *) fail 'Unknown terminal command.' ;;
 esac
-[[ $mode == new || $mode == project || $mode == end || $mode == attach || $mode == create || $mode == rename || $mode == capture || $mode == view || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == claim || $mode == release || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-read || $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image || -z $extra ]] || fail 'Too many arguments.'
-if [[ $mode == new && -n $extra ]]; then valid_name "$extra" || fail 'The source session name is invalid.'; fi
+[[ $mode == new || $mode == temp || $mode == project || $mode == end || $mode == end-temp || $mode == attach || $mode == create || $mode == rename || $mode == capture || $mode == view || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == claim || $mode == release || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-read || $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image || -z $extra ]] || fail 'Too many arguments.'
+if [[ ( $mode == new || $mode == temp ) && -n $extra ]]; then valid_name "$extra" || fail 'The source session name is invalid.'; fi
 if [[ $mode == health ]]; then
  exec python3 "$(dirname "$0")/workbench-health.py"
 fi
@@ -149,7 +149,7 @@ PY_SECRETS
  esac
  exit
 fi
-if [[ $mode == end || $mode == capture || $mode == view || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == claim || $mode == release || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-read || $mode == agent-answer || $mode == paste-image || ( $mode == attach && $# -eq 3 ) ]]; then
+if [[ $mode == end || $mode == end-temp || $mode == capture || $mode == view || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == claim || $mode == release || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-read || $mode == agent-answer || $mode == paste-image || ( $mode == attach && $# -eq 3 ) ]]; then
  [[ $extra =~ ^[0-9]+:\$[0-9]+:[0-9]+$ ]] || fail 'The session identity is invalid. Refresh the session list.'
 fi
 if [[ $mode == end ]]; then
@@ -205,7 +205,10 @@ start_shell() {
  [[ -n $cache_root || ! -r $cache_file ]] || IFS= read -r cache_root <"$cache_file" || [[ -n $cache_root ]] || true
  [[ -z $cache_root ]] || cache_args+=("TOKIWA_CACHE_ROOT=$cache_root")
  [[ -z ${TOKIWA_CACHE_MIN_FREE:-} ]] || cache_args+=("TOKIWA_CACHE_MIN_FREE=$TOKIWA_CACHE_MIN_FREE")
- tm new-session -d -s "$1" -c "$2" env "TOKIWA_BROWSER=$browser" "TOKIWA_PS1=$(prompt_name):\\W\\$ " "${cache_args[@]}" /bin/bash --noprofile --rcfile "$(dirname "$0")/tokiwa-bashrc" \; set-option @tokiwa_session 1
+ # The marks go in the same tmux command as the session, so no snapshot sees it without them.
+ local marks=(\; set-option @tokiwa_session 1)
+ [[ ${3:-} != temp ]] || marks+=(\; set-option @tokiwa_temp 1)
+ tm new-session -d -s "$1" -c "$2" env "TOKIWA_BROWSER=$browser" "TOKIWA_PS1=$(prompt_name):\\W\\$ " "${cache_args[@]}" /bin/bash --noprofile --rcfile "$(dirname "$0")/tokiwa-bashrc" "${marks[@]}"
 }
 # Validate a project label from base64 $1: a name path such as studio/api, or an existing absolute directory.
 project_label() {
@@ -1435,6 +1438,7 @@ for line in output.splitlines():
     project = read('show-options', '-qv', '-t', '=' + name + ':', '@tokiwa_project') or cwd
     parent = read('show-options', '-qv', '-t', '=' + name + ':', '@tokiwa_parent')
     managed = read('show-options', '-qv', '-t', '=' + name + ':', '@tokiwa_session') == '1'
+    temp = read('show-options', '-qv', '-t', '=' + name + ':', '@tokiwa_temp') == '1'
     # The time that tokiwa-attention marked the session, or 0. Unlike the bell, it survives an open client.
     attention = read('show-options', '-qv', '-t', '=' + name + ':', '@tokiwa_attention')
     frozen = read('show-options', '-qv', '-t', '=' + name + ':', '@tokiwa_frozen') != ''
@@ -1454,7 +1458,7 @@ for line in output.splitlines():
     for pane_id, dead, _, command in panes[:16]:
         screen = read('capture-pane', '-p', '-t', pane_id, '-S', '-20')
         activity.append({'pane':pane_id, 'dead':dead == '1', 'command':command[:80], 'screen':hashlib.sha256(screen.encode()).hexdigest()})
-    sessions.append({'activity_partial':len(panes)>16, 'activity': activity, 'bell': bell, 'attention': int(attention) if attention.isdigit() else 0, 'frozen': frozen, 'agent': agent, 'sampled_at':time.time(), 'name': name, 'clients': int(clients), 'windows': int(windows), 'cwd': cwd, 'project': project, 'parent': parent, 'managed': managed, 'identity': read('display-message', '-p', '-t', '=' + name + ':', '#{pid}:#{session_id}:#{session_created}')})
+    sessions.append({'activity_partial':len(panes)>16, 'activity': activity, 'bell': bell, 'attention': int(attention) if attention.isdigit() else 0, 'frozen': frozen, 'agent': agent, 'sampled_at':time.time(), 'name': name, 'clients': int(clients), 'windows': int(windows), 'cwd': cwd, 'project': project, 'parent': parent, 'managed': managed, 'temp': temp, 'identity': read('display-message', '-p', '-t', '=' + name + ':', '#{pid}:#{session_id}:#{session_created}')})
 if len(sessions) > 100:
     raise SystemExit('The session list exceeds the dashboard limit of 100.')
 # Drop optional activity before it can prevent session navigation.
@@ -1498,6 +1502,31 @@ PY_SNAPSHOT
   [[ -z $answer ]] || fail "$answer"
   audit end "$extra"
   printf 'The selected session ended. Detached background processes may remain.\n'
+  exit ;;
+
+ end-temp)
+  # Ends a temp session only while every pane runs only a shell. The identity, the temp mark and the
+  # panes are checked in the same tmux command queue as the deletion, so none can change in between.
+  # The answer is one word: ended, kept or gone.
+  tm has-session -t "=$name" 2>/dev/null || { printf 'gone\n'; exit; }
+  session_id=${extra#*:}; session_id=${session_id%%:*}
+  # The app leaves the session now: a session that it keeps counts as used from this time.
+  tm set-option -t "=$name:" @tokiwa_used "$(date +%s)" 2>/dev/null || true
+  # A pane shell with a child process runs a job: in the foreground, or in the background (cmd &,
+  # nohup cmd &), where the prompt looks idle. Ending the shell would stop or orphan it. A program
+  # that detached itself (setsid, a daemon) is no child, and it outlives the shell anyway.
+  while read -r dead pid; do
+   [[ $dead == 1 ]] && continue
+   # pgrep answers 1 for no child; any other failure keeps the session rather than end a job.
+   found=0; pgrep -P "$pid" >/dev/null || found=$?
+   (( found == 1 )) || { printf 'kept\n'; exit; }
+  done < <(tm list-panes -s -t "=$name" -F '#{pane_dead} #{pane_pid}')
+  # Empty when every live pane runs a shell; the shells are those of SHELLS in app/sessions.ts.
+  busy='#{W:#{P:#{?pane_dead,,#{?#{m/r:^-?(bash|zsh|sh|dash|fish|ksh|tcsh|csh)$,#{pane_current_command}},,x}}}}'
+  condition="#{&&:#{==:#{pid}:#{session_id}:#{session_created},$extra},#{&&:#{==:#{@tokiwa_temp},1},#{==:$busy,}}}"
+  answer=$(tm if-shell -F -t "=$name:" "$condition" "kill-session -t '$session_id'" "display-message -p kept") ||
+   { printf 'gone\n'; exit; }
+  if [[ -z $answer ]]; then audit end-temp "$extra"; printf 'ended\n'; else printf 'kept\n'; fi
   exit ;;
 
  claim)
@@ -1624,6 +1653,8 @@ PY_RENAME
   tm has-session -t "=$name" 2>/dev/null || fail 'The selected session does not exist.'
   label=$(project_label "$extra") || exit 1
   tm set-option -t "=$name:" @tokiwa_project "$label"
+  # A temp session that moves to a project becomes a regular session.
+  tm set-option -u -t "=$name:" @tokiwa_temp
   registry add "$label" "$(tm display-message -p -t "=$name:" '#{pane_current_path}')"
   audit project
   printf 'Project saved.\n'
@@ -1787,6 +1818,37 @@ PY_CREATE
   start_shell "$name" "$workdir"
   [[ -z $project ]] || tm set-option -t "=$name:" @tokiwa_project "$project"
   # The shell opened from another session lists under it as a child.
+  [[ -z ${parent:-} ]] || tm set-option -t "=$name:" @tokiwa_parent "$parent" ;;
+
+ temp)
+  # A temp session belongs to no project: the app ends it when the owner leaves it. A temp session
+  # that the app did not end (it crashed, or the Mac slept) ends here once no client has used it for
+  # a day, so that leftovers do not collect.
+  tm has-session -t "=$name" 2>/dev/null && fail 'This session exists. Use tokiwa attach NAME.'
+  idle_limit=${TOKIWA_TEMP_IDLE_SECONDS:-86400}
+  [[ $idle_limit =~ ^[0-9]+$ ]] || idle_limit=86400
+  now=$(date +%s)
+  # read joins empty tab fields, so the format gives every field a value: 0 for no mark, for a
+  # session that was never attached and for one that the app never left. tmux does not move
+  # session_last_attached at a detach, so @tokiwa_used (set by end-temp) marks the app's last leave.
+  while IFS=$'\t' read -r mark attached last used created swept identity; do
+   [[ $mark == 1 && $attached == 0 ]] || continue
+   (( used > last )) && last=$used
+   (( last > created )) || last=$created
+   (( now - last > idle_limit )) || continue
+   old_id=${identity#*:}; old_id=${old_id%%:*}
+   answer=$(tm if-shell -F -t "$old_id" "#{&&:#{==:#{pid}:#{session_id}:#{session_created},$identity},#{&&:#{==:#{@tokiwa_temp},1},#{==:#{session_attached},0}}}" \
+    "kill-session -t '$old_id'" "display-message -p kept" 2>/dev/null) || continue
+   [[ -n $answer ]] || ( name=$swept; audit end-temp "$identity" )
+  done < <(tm list-sessions -F $'#{?#{==:#{@tokiwa_temp},1},1,0}\t#{session_attached}\t#{?session_last_attached,#{session_last_attached},0}\t#{?@tokiwa_used,#{@tokiwa_used},0}\t#{session_created}\t#{session_name}\t#{pid}:#{session_id}:#{session_created}')
+  # With SOURCE (Shell here on a temp shell), the new temp session is its child, in its directory.
+  if [[ -n $extra ]]; then
+   tm has-session -t "=$extra" 2>/dev/null || fail 'The source session no longer exists.'
+   workdir=$(tm display-message -p -t "=$extra:" '#{pane_current_path}')
+   parent=$(tm display-message -p -t "=$extra:" '#{session_id}')
+   [[ -d $workdir && -x $workdir ]] || fail 'The source directory is unavailable.'
+  fi
+  start_shell "$name" "$workdir" temp
   [[ -z ${parent:-} ]] || tm set-option -t "=$name:" @tokiwa_parent "$parent" ;;
 
  attach)

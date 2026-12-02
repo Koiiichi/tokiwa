@@ -43,9 +43,9 @@ The screen has a header, a problem band of two rows while the link fails, a navi
 | Workspace | The session list and the terminal views. The app opens on this view with the keyboard in the session list, unless `--attach` names a session. |
 | Health | The instance, the spend estimate, the workbench limits, storage and network. See [Health](health.md). |
 
-Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view.
+Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view, and a [temp shell](#temp-shells) that ends removes its own.
 
-Until a session is attached, the right side shows `No session attached`, a status line, and `t opens a local shell · ? shortcuts`. The status line tells how to attach a session. When the list has no sessions, it gives the same state as the list instead: `Reading sessions…` until the first read ends, `No sessions read.` after a failed read, or `The session list is empty.` No shell starts by itself.
+Until a session is attached, the right side shows `No session attached`, a status line, and `t opens a temp shell · ? shortcuts`. The status line tells how to attach a session. When the list has no sessions, it gives the same state as the list instead: `Reading sessions…` until the first read ends, `No sessions read.` after a failed read, or `The session list is empty.` No shell starts by itself.
 
 ### Header
 
@@ -124,6 +124,7 @@ The session list is a tree of projects. The app reads the session snapshot throu
 | Session row | A two-cell bar column, the indent, the status glyph, the name, the count of other clients, then a dim word for a state that needs an action. |
 | Child session | A session opened with **Shell here**. It follows its source with `└` and indents two more cells. |
 | Local shells | At the end, under the `name` of [`projects.json`](../app/projects.json). |
+| Temp shells | After the local shells, under `temp`: the [temp shells](#temp-shells) of this computer and of the host, with `local` or `host` after the name. |
 | `+ new project` | After the last project. A click asks for the name of a new project. |
 
 Top-level projects follow the order that you set by drag, then sort by name. A blank line separates top-level projects. Inside a project, sessions sort by name, and subprojects follow the sessions.
@@ -162,7 +163,7 @@ Each session row starts with one glyph. The footer explains the glyph of the row
 | `◇` | Dim | Quiet. No pane screen changed since the last read. |
 | `◈` | Amber; dim on a row of a stale snapshot with no connected view | Needs you. A program in the session ran `tokiwa-attention`, or a window rang the bell while no client viewed it. Bringing the session forward clears it; an attach anywhere clears the mark of `tokiwa-attention`, and `tokiwa-attention --clear` clears it from inside. |
 | `○` | Amber | View closed. This app's view of the session ended, for example because its connection dropped; the session itself can still run. After a minute the row shows the session on the host again. Enter attaches it again. |
-| `·` | Dim | Exited. Every pane of the session ended, or a local shell ended. |
+| `·` | Dim | Exited. Every pane of the session ended, or a local shell ended. A temp shell leaves no `·` row. |
 | (empty) | — | No reading yet, the snapshot did not include the pane activity, or the snapshot is not live (a read failed or is older than 90 s). A row with an attached, connected view keeps its own glyph, and `◈` stays. After a stale period, `◆` and `◇` return only after two live reads, 5 s apart. |
 | `¹` | Dim | After the name: the number of clients attached elsewhere. |
 
@@ -178,7 +179,7 @@ The footer is one line of controls for the current context, with a message at it
 | --- | --- |
 | A terminal has the keyboard | `detach ctrl+k d · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session) |
 | The list has the keyboard | `↑↓ select · enter attach · esc terminal · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open) |
-| The list is empty | `u refresh · t local shell · ? shortcuts · q quit` |
+| The list is empty | `u refresh · t temp shell · ? shortcuts · q quit` |
 | Health | `↑↓ scroll · w sessions · ? shortcuts` (`↑↓ scroll` only when the view does not fit) |
 | Search | `↑↓ select · enter open · esc close`; for a prompt, `enter confirm · esc cancel` |
 | Shortcuts sheet | `↑↓ scroll · esc close` (`↑↓ scroll` only when the sheet does not fit) |
@@ -205,11 +206,12 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | `u` | **Refresh and retry**: read the sessions now; read Health and spend again when they are not live. |
 | `l` | **Sign in to AWS**: when the sign-in has expired, run `tokiwa login` in a local view. Your browser, or the program in [`TOKIWA_SIGN_IN_BROWSER`](configuration.md#environment-variables) when it is set, opens for the approval. After a success the view closes, and the sessions and Health are read again; after a failure the view stays open with the message. At other times the key does nothing. |
 | `e` | **Error details**: open or close the details box of the active failure under the header. With no failure, the key does nothing. |
-| `t` | **New local shell**: start a local login shell in the home directory. |
+| `t` | **Temp shell (local)**: start a temp shell on this computer, in the home directory. See [Temp shells](#temp-shells). |
+| `T` | **Temp shell (host)**: start a temp shell on the host, in the workbench folder. See [Temp shells](#temp-shells). |
 | `g` | **Local shell group**: start the shells that `projects.json` names. |
 | `b` | **Background sessions**: open or close the background list. In the list, `enter` opens the selected session view only and `x` ends it, after a question. With no background session, the key does nothing. |
 | `?` | **Keyboard shortcuts**: open the shortcuts sheet. |
-| `q` | **Quit**: close the app. Remote sessions keep running on the host. Local shells end, so when a program runs in one, the app asks first. |
+| `q` | **Quit**: close the app. Remote sessions keep running on the host, except [temp shells](#temp-shells) that run only a shell. Local shells end, so when a program runs in one, the app asks first. |
 
 ### Session
 
@@ -350,6 +352,7 @@ While the terminal is in view, the navigation row shows the sessions that no vie
 | --- | --- |
 | Remote session | The host creates a new tmux session in the current directory of the source, named `shell-` and eight characters, through `tokiwa new NAME --from SOURCE`. The app checks its identity in the next snapshots before the view takes the keyboard. |
 | Local shell | A new local shell starts in the directory where the source shell started. |
+| Temp shell | A new temp shell, named `temp-N`, on the same side as the source. It lists under its source in `temp` and ends with it. |
 
 While a remote shell starts, a `new shell` pane holds its place and says `opening a shell in <directory> · <seconds>s`. In a single view, the title of the source says `· opening a shell`. When the app cannot find the new session in the snapshots, the footer shows a notice. With four views open, the footer asks you to close a view first.
 
@@ -359,7 +362,7 @@ The new session lists under its source with `└`. When you attach a session tha
 
 ## Local shells
 
-A local shell runs on the Mac. `t` starts one named `shell-N` in the home directory.
+A local shell runs on the Mac. `g` starts the shells of the group, and `p` keeps a [temp shell](#temp-shells) as a local shell.
 
 | Property | Value |
 | --- | --- |
@@ -369,6 +372,21 @@ A local shell runs on the Mac. `t` starts one named `shell-N` in the home direct
 | End | A local shell that exits shows `·` in its row. Every local shell ends when you quit the app. |
 
 See [Configuration](configuration.md) for the variables and the file.
+
+## Temp shells
+
+A temp shell is a terminal for a quick task. It belongs to no project, the host saves nothing for it, and it ends when you leave it. `t` opens one on this computer in the home directory, and `T` (Shift+t) one on the host in the workbench folder; the search lists both as **Temp shell (local)** and **Temp shell (host)**. Each is named `temp-N`, with the smallest N that no temp shell uses on either side, and lists under `temp` with `local` or `host` after its name.
+
+You leave a temp shell when no pane shows it any more: a detach (`d`), another session that takes its pane, `c` on its pane, `exit` in it, or quit. Health, the shortcuts sheet, the search, the list in the narrow layout, `]` and a dropped connection do not leave it.
+
+| Where | When you leave it |
+| --- | --- |
+| This computer | It ends at once, and its row goes. When the shell runs a program, in the foreground or in the background (`cmd &`), its title asks first: `end temp-1? a program runs  enter ends · esc stays`. Esc keeps it in the pane. Quit asks in the same case. |
+| The host | The pane changes at once; the app does not wait. In the background, the host ends the session only when no pane shell runs a program, in the foreground or in the background. Otherwise the session stays in `temp`, and the footer says `temp-1 kept · a program runs · x ends`. Quit sends the same request and does not wait for it. |
+
+`p` on a temp shell keeps it: on the host it moves to the project that you name and becomes a regular session; on this computer it becomes a local shell. `x` ends a temp shell as it ends any session or local shell. A program that detached itself from the shell, for example with `setsid`, is not a program of the shell: it keeps running after the end, as it would after any shell ends.
+
+A host temp session that the app did not end, for example after a crash, still lists under `temp`. The host ends a temp session that no client has used for 24 hours, the next time a temp shell starts.
 
 ## Ending a session
 

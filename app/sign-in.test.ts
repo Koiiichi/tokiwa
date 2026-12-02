@@ -40,7 +40,7 @@ test("an expired sign-in offers the sign-in key in the band, the list, the pane 
     expect(frame).toContain("▲ AWS sign-in expired");
     expect(frame).toContain("l sign in · e details");
     expect(frame).toContain("l signs in");
-    expect(frame).toContain("l signs in · t opens a local shell");
+    expect(frame).toContain("l signs in · t opens a temp shell");
     expect(frame).not.toContain("Sessions not available");
   } finally {
     await close(t, app);

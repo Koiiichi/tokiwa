@@ -81,7 +81,7 @@ systemctl start cloud-workbench.service
 | Global environment | `BROWSER=/opt/agent-platform/rootless/tokiwa-open` |
 | Shell of a new session | `/bin/bash --noprofile --rcfile tokiwa-bashrc`: it reads the owner's `~/.bashrc` (for example the `PATH` of the tools in `~/.local/bin`), then the [saved secrets](#secrets), then the [session cache](#session-cache) when the host sets a cache root, then sets `BROWSER` and `PS1=NAME:\W\$ ` |
 | Prompt name | The `@tokiwa_name` server option, `tokiwa` when it is not set (`tokiwa name NAME`) |
-| Session options | `@tokiwa_project` and `@tokiwa_parent` (see [Sessions and projects](sessions-and-projects.md)) |
+| Session options | `@tokiwa_project`, `@tokiwa_parent` and `@tokiwa_temp` (see [Sessions and projects](sessions-and-projects.md)) |
 
 `mouse on` passes the wheel and drags to programs that report the mouse. `set-clipboard on` and `allow-passthrough on` pass a program's OSC 52 copy, and the `tokiwa-open` request, to the client on the Mac. `history-limit 50000` keeps up to 50,000 lines of scrollback for each pane that starts after it is set, for `tokiwa search`; a full pane holds a few megabytes. The scrollback ends with its session: Tokiwa stores no copy of what a session prints.
 
@@ -334,6 +334,8 @@ The screen check of the agent layer reads the last 15 lines of the active pane w
 
 `end NAME IDENTITY` checks the identity and ends the session in one tmux queue, as it always did. `end NAME IDENTITY check-clients` first reads the clients of the session, and refuses with `A client is attached. Nothing was changed. Use --attached-ok to end it anyway.` while any client can type; a client that watches read only does not count. The queue then also checks that `#{session_attached}` is still the number that was read, so a client that attaches in between stops the end. The launcher sends `check-clients` for `tokiwa end` and no flag for `--attached-ok` or `--end-confirmed`. So `--attached-ok` and `--end-confirmed` end a session with a helper of any version, but `tokiwa end` needs an updated helper: an older helper refuses the extra argument with `Too many arguments.` and ends nothing. The refusal sentences go through a tmux format and `display-message -p`, so they hold no comma and no single quote.
 
+`temp NAME [SOURCE]` creates a temp session: `@tokiwa_temp`, no `@tokiwa_project`, and with SOURCE the directory and `@tokiwa_parent` of the source. It first ends each other temp session that has no client and that no client has used for 24 hours (`TOKIWA_TEMP_IDLE_SECONDS`, default 86400). `end-temp NAME IDENTITY` ends a temp session only while no pane shell has a child process and every pane runs only a shell; the identity, the mark and the panes are checked in the same tmux queue as the end. It prints one word: `ended`, `kept` or `gone`. The app sends it when the owner leaves a [temp shell](interface.md#temp-shells). An older helper refuses `temp` and `end-temp` with `Unknown terminal command.`; then `T` fails with that message and a host temp shell stays until `x` ends it.
+
 ### Claim and release the driver
 
 The driver of a session is the tmux option `@tokiwa_driver`: the actor that may send input to the session or answer in it. `create` sets it to `TOKIWA_ACTOR` when the caller has a valid actor and the session has no driver yet, in one tmux command, so that a claim made since the session was created is kept. It leaves it empty otherwise. If tmux refuses that command, `create` fails with `The terminal was created, but its driver could not be set. Nothing was typed into it. Refresh the session state.` `claim NAME IDENTITY [replace]` sets it to the caller; `release NAME IDENTITY` clears it. Both refuse without a valid `TOKIWA_ACTOR` (1 to 64 letters, digits, dots, colons, hyphens or underscores, starting with a letter or digit).
@@ -415,7 +417,7 @@ Two limits remain. The checks and the writes are separate steps, so a program of
 
 ## Audit log
 
-The helper records each control action after it succeeds: `create`, `end`, `rename`, `project`, `move-project`, `forget-project`, `name`, `interrupt`, `freeze`, `resume`, `claim`, `release`, `send`, `answer`, `relaunch`, `transfer-in` and `transfer-out`. A `transfer-in` line also has `path`, `kind`, `files`, `bytes` and `sha256`; a `transfer-out` line has `source`, `kind` and `files`. Each line of `~/.tokiwa/audit.log` of the workbench user (mode 600) is one JSON object:
+The helper records each control action after it succeeds: `create`, `end`, `end-temp`, `rename`, `project`, `move-project`, `forget-project`, `name`, `interrupt`, `freeze`, `resume`, `claim`, `release`, `send`, `answer`, `relaunch`, `transfer-in` and `transfer-out`. A `transfer-in` line also has `path`, `kind`, `files`, `bytes` and `sha256`; a `transfer-out` line has `source`, `kind` and `files`. Each line of `~/.tokiwa/audit.log` of the workbench user (mode 600) is one JSON object:
 
 ```json
 {"at": 1794280000, "action": "freeze", "name": "review-a", "identity": "2171359:$33:1794270951", "via": "mcp"}

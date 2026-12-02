@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { localShellCommand, PtyAdapter } from "./pty";
+import { localShellCommand, PtyAdapter, runningProgram } from "./pty";
 
 test("remote PTY passes bytes before the transport configures its terminal", async () => {
   let output = "";
@@ -391,5 +391,22 @@ test("a local shell inherits the environment without the outer terminal's identi
     for (const key of ["TOKIWA_TEST_MARK", "TERM_PROGRAM", "GHOSTTY_RESOURCES_DIR", "TMUX"])
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
+  }
+});
+
+test("the configured local shell is no program, whatever its name; another program is", async () => {
+  const saved = process.env.TOKIWA_LOCAL_SHELL;
+  // sleep stands in for a shell with an uncommon name, such as nu or xonsh.
+  const shell = Bun.spawn(["/bin/sleep", "30"]);
+  try {
+    await Bun.sleep(100);
+    process.env.TOKIWA_LOCAL_SHELL = "/bin/sleep 30";
+    expect(runningProgram(shell.pid)).toBeUndefined();
+    delete process.env.TOKIWA_LOCAL_SHELL;
+    expect(runningProgram(shell.pid)).toBe("sleep");
+  } finally {
+    if (saved === undefined) delete process.env.TOKIWA_LOCAL_SHELL;
+    else process.env.TOKIWA_LOCAL_SHELL = saved;
+    shell.kill();
   }
 });

@@ -52,6 +52,58 @@ test("termination requires the exact name and a fresh matching identity", async 
   await b.end(ref, ref.name);
   expect(commands.at(-1)).toEqual(["--end-confirmed", ref.name, ref.identity]);
 });
+test("the snapshot parser keeps the temp mark, and only a true one", async () => {
+  const rows = [
+    { ...ref, name: "temp-1", temp: true },
+    { ...ref, name: "temp-2", temp: "yes" },
+    { ...ref, name: "plain" },
+  ];
+  const b = new BackendClient("/launcher", async () =>
+    JSON.stringify({ sessions: rows }),
+  );
+  const temps = (await b.sessions()).map((r) => [r.name, r.temp]);
+  expect(temps).toEqual([
+    ["temp-1", true],
+    ["temp-2", false],
+    ["plain", false],
+  ]);
+});
+test("tempCommand starts a temp session and refuses a taken name", async () => {
+  const b = new BackendClient("/launcher", async () =>
+    JSON.stringify({ sessions: [{ ...ref, name: "temp-1" }] }),
+  );
+  expect(await b.tempCommand("temp-2")).toEqual(["/launcher", "temp", "temp-2"]);
+  expect(await b.tempCommand("temp-2", { ...ref, name: "temp-1" })).toEqual([
+    "/launcher",
+    "temp",
+    "temp-2",
+    "--from",
+    "temp-1",
+  ]);
+  await expect(b.tempCommand("temp-1")).rejects.toThrow();
+  // A source that the snapshot no longer holds with the same identity is refused.
+  await expect(
+    b.tempCommand("temp-2", { ...ref, name: "temp-1", identity: "9:$9:9" }),
+  ).rejects.toThrow();
+  await expect(b.tempCommand("bad name")).rejects.toThrow();
+});
+test("endTemp reads ended, kept and gone from the last line, and rejects other output", async () => {
+  const commands: string[][] = [];
+  let answer = "";
+  const b = new BackendClient("/launcher", async (a) => {
+    commands.push(a);
+    return answer;
+  });
+  for (const word of ["ended", "kept", "gone"] as const) {
+    answer = `note\n${word}\n`;
+    expect(await b.endTemp(ref)).toBe(word);
+  }
+  // The host checks the identity, so endTemp reads no snapshot first.
+  expect(commands.every((c) => c[0] === "end-temp")).toBe(true);
+  expect(commands[0]).toEqual(["end-temp", ref.name, ref.identity]);
+  answer = "The selected session ended.";
+  await expect(b.endTemp(ref)).rejects.toThrow();
+});
 test("projects: move, create, nest and forget delegate to the launcher with checked names", async () => {
   const commands: string[][] = [];
   const b = new BackendClient("/launcher", async (a) => {
