@@ -251,8 +251,12 @@ test("enter on the close-pane question keeps the temp source in the pane", async
     await pause(200);
     child.adapter.write("sleep 30 &\r");
     for (let i = 0; i < 150 && !childOf(child.child.pid); i++) await pause(20);
+    expect(childOf(child.child.pid)).toBe(true);
     p.app.closeAuxiliary();
     await pause();
+    // The question holds the close: the child stays until enter.
+    expect(p.app.closing?.shell).toBe(child);
+    expect(p.app.shells).toContain(child);
     p.t.mockInput.pressEnter();
     await pause(100);
     expect(p.app.shells).not.toContain(child);

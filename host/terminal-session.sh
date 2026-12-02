@@ -205,7 +205,10 @@ start_shell() {
  [[ -n $cache_root || ! -r $cache_file ]] || IFS= read -r cache_root <"$cache_file" || [[ -n $cache_root ]] || true
  [[ -z $cache_root ]] || cache_args+=("TOKIWA_CACHE_ROOT=$cache_root")
  [[ -z ${TOKIWA_CACHE_MIN_FREE:-} ]] || cache_args+=("TOKIWA_CACHE_MIN_FREE=$TOKIWA_CACHE_MIN_FREE")
- tm new-session -d -s "$1" -c "$2" env "TOKIWA_BROWSER=$browser" "TOKIWA_PS1=$(prompt_name):\\W\\$ " "${cache_args[@]}" /bin/bash --noprofile --rcfile "$(dirname "$0")/tokiwa-bashrc" \; set-option @tokiwa_session 1
+ # The marks go in the same tmux command as the session, so no snapshot sees it without them.
+ local marks=(\; set-option @tokiwa_session 1)
+ [[ ${3:-} != temp ]] || marks+=(\; set-option @tokiwa_temp 1)
+ tm new-session -d -s "$1" -c "$2" env "TOKIWA_BROWSER=$browser" "TOKIWA_PS1=$(prompt_name):\\W\\$ " "${cache_args[@]}" /bin/bash --noprofile --rcfile "$(dirname "$0")/tokiwa-bashrc" "${marks[@]}"
 }
 # Validate a project label from base64 $1: a name path such as studio/api, or an existing absolute directory.
 project_label() {
@@ -1845,8 +1848,7 @@ PY_CREATE
    parent=$(tm display-message -p -t "=$extra:" '#{session_id}')
    [[ -d $workdir && -x $workdir ]] || fail 'The source directory is unavailable.'
   fi
-  start_shell "$name" "$workdir"
-  tm set-option -t "=$name:" @tokiwa_temp 1
+  start_shell "$name" "$workdir" temp
   [[ -z ${parent:-} ]] || tm set-option -t "=$name:" @tokiwa_parent "$parent" ;;
 
  attach)

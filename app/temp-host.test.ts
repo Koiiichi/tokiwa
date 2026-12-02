@@ -180,7 +180,7 @@ test("the quit-time end runs in a process that outlives the app's own calls", as
   const dir = mkdtempSync(join(tmpdir(), "tokiwa-temp-quit-"));
   const launcher = join(dir, "tokiwa");
   const done = join(dir, "done");
-  writeFileSync(launcher, `#!/bin/sh\nsleep 0.3\necho "$@" > ${done}\n`);
+  writeFileSync(launcher, `#!/bin/sh\nsleep 0.3\necho "$TOKIWA_VIA $@" > ${done}\n`);
   chmodSync(launcher, 0o755);
   const backend = new BackendClient(launcher);
   const started = Date.now();
@@ -188,7 +188,8 @@ test("the quit-time end runs in a process that outlives the app's own calls", as
   backend.close();
   expect(Date.now() - started).toBeLessThan(200);
   for (let i = 0; i < 100 && !existsSync(done); i++) await pause(20);
-  expect(await Bun.file(done).text()).toBe("end-temp temp-1 1:$7:1\n");
+  // The host's audit log names the app as the caller, as for the app's other calls.
+  expect(await Bun.file(done).text()).toBe("app end-temp temp-1 1:$7:1\n");
 });
 
 test("a host temp session opened from the list is a temp view, and leaving it ends it", async () => {

@@ -361,7 +361,13 @@ export class BackendClient {
     }
     Bun.spawn(
       ["/bin/sh", "-c", 'nohup "$0" "$@" >/dev/null 2>&1 &', this.launcher, ...args],
-      { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+      {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        // As for the other calls of the app, the host's audit log names the app.
+        env: { ...process.env, TOKIWA_VIA: process.env.TOKIWA_VIA ?? "app" },
+      },
     );
   }
   /** The command that signs in to AWS. It runs in a local view, because it needs a terminal. */

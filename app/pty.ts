@@ -57,7 +57,9 @@ export function runningProgram(pid: number): string | undefined {
     .split("/")
     .at(-1)!
     .replace(/^-/, "");
-  if (own && !SHELLS.test(own)) return own;
+  // The configured shell (TOKIWA_LOCAL_SHELL or SHELL) is a shell, whatever its name.
+  const configured = localShellCommand(process.env)[0].split("/").at(-1);
+  if (own && !SHELLS.test(own) && own !== configured) return own;
   const child = Bun.spawnSync(["ps", "-A", "-o", "ppid=", "-o", "comm="])
     .stdout.toString()
     .split("\n")
