@@ -44,7 +44,7 @@ Open Ghostty and run:
 tokiwa
 ```
 
-Tokiwa opens on your remote sessions, in a tree of projects, with the state of the host in the header. The arrow keys select a session and **Enter** attaches it on the right. **?** shows every keyboard shortcut. Inside a terminal, every key goes to the program except **Ctrl+K**, which opens a search over sessions and actions, and **Ctrl+Shift+C** (or **Cmd+C**, when Ghostty passes it on), which copies the selection. A finished selection also copies at once. Outside a terminal, **H** opens Health, **W** returns to the sessions, **T** opens a local shell, **R** reconnects after a dropped connection and **Q** closes Tokiwa without stopping any remote session.
+Tokiwa opens on your remote sessions, in a tree of projects, with the state of the host in the header. The arrow keys select a session and **Enter** attaches it on the right. **?** shows every keyboard shortcut. Inside a terminal, every key goes to the program except **Ctrl+K**, which opens a search over sessions and actions, and **Ctrl+Shift+C** (or **Cmd+C**, when Ghostty passes it on), which copies the selection. A finished selection also copies at once. Outside a terminal, **H** opens Health, **W** returns to the sessions, **t** opens a temp shell on this computer and **Shift+T** one on the host, **R** reconnects after a dropped connection and **Q** closes Tokiwa without stopping any remote session.
 
 The mouse works too: a click on a session attaches it, and the footer shows the controls that apply now, each of which runs on a click. In **Ctrl+K**, the first key on an empty input is a quick key: **D** detaches, **Z** turns focus mode on or off, **W** returns to the sessions and **?** shows the shortcuts.
 

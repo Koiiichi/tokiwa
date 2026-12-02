@@ -3748,7 +3748,7 @@ export class App {
                     () => void this.refreshSessions(),
                   ),
                 ]),
-            hint("local-shell", "t", "local shell", 4, () =>
+            hint("local-shell", "t", "temp shell", 4, () =>
               this.runAction("local-shell"),
             ),
           ]),
@@ -4438,7 +4438,7 @@ export class App {
         : this.sessionsRead
           ? [
               { text: "No sessions on EC2", tone: "title" as const },
-              { text: "t opens a local shell", tone: "dim" as const },
+              { text: "t opens a temp shell", tone: "dim" as const },
             ]
           : [
               {
@@ -4958,8 +4958,8 @@ export class App {
       { text: "\n", tone: "value" },
       {
         text: this.signInExpired()
-          ? "l signs in · t opens a local shell"
-          : "t opens a local shell · ? shortcuts",
+          ? "l signs in · t opens a temp shell"
+          : "t opens a temp shell · ? shortcuts",
         tone: "dim",
       },
     ]);

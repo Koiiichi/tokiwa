@@ -59,8 +59,8 @@ The launcher picks the path from its command. `tokiwa --help` lists the commands
 
 | Path | AWS calls | Document | Launcher commands | Result |
 | --- | --- | --- | --- | --- |
-| Run Command | `ssm send-command`, then `ssm get-command-invocation` | `AWS-RunShellScript`, `executionTimeout` 30 s | `status`, `sessions`, `sessions --json`, `--snapshot`, `capture`, `health`, `project`, `create`, `move-project`, `forget-project`, `name`, `rename`, `state`, `agent state`, `agent wait`, `agent send`, `agent read`, `claim`, `release`, `end`, `--end-confirmed`, `secrets`, `secret --remove`, `commands`, `run`, `run-status` | The helper's stdout, after the status leaves `Pending` |
-| Interactive session | `ssm start-session` | `AWS-StartInteractiveCommand` | `attach`, `new`, `view`, `shell`, `admin`, `secret` | A byte stream through the Session Manager plugin |
+| Run Command | `ssm send-command`, then `ssm get-command-invocation` | `AWS-RunShellScript`, `executionTimeout` 30 s | `status`, `sessions`, `sessions --json`, `--snapshot`, `capture`, `health`, `project`, `create`, `move-project`, `forget-project`, `name`, `rename`, `state`, `agent state`, `agent wait`, `agent send`, `agent read`, `claim`, `release`, `end`, `--end-confirmed`, `end-temp`, `secrets`, `secret --remove`, `commands`, `run`, `run-status` | The helper's stdout, after the status leaves `Pending` |
+| Interactive session | `ssm start-session` | `AWS-StartInteractiveCommand` | `attach`, `new`, `temp`, `view`, `shell`, `admin`, `secret` | A byte stream through the Session Manager plugin |
 | EC2 API | `ec2 describe-instances`, `describe-volumes`, `describe-addresses` | — | `spend`, and the host state check before every host command | JSON for the spend estimate; the instance state |
 
 `commands`, `run` and `run-status` run the root command runner, [`tokiwa-run.py`](../host/tokiwa-run.py), and not the helper; see [the command list](host.md#the-command-list).
@@ -107,7 +107,7 @@ The prompt name is the server option `@tokiwa_name` (`tokiwa` by default; `tokiw
 
 The helper validates each argument, runs tmux commands on the socket and exits. It uses `tmux -N`, so a call never starts a server. When the server is down, every call fails with `The workbench service is unavailable. No service was started. Run tokiwa status.`
 
-`attach` with an identity, `rename` and `end` take the session identity, `#{pid}:#{session_id}:#{session_created}`. `create` prints it as `Created terminal: NAME IDENTITY`, so the app attaches a new session without another read of the list. The helper compares it and acts in one tmux command queue (`if-shell -F`), so a session that took the same name is never attached, renamed or ended. [Transport](transport.md#session-identity) describes the attach check.
+`attach` with an identity, `rename`, `end` and `end-temp` take the session identity, `#{pid}:#{session_id}:#{session_created}`. `create` prints it as `Created terminal: NAME IDENTITY`, so the app attaches a new session without another read of the list. The helper compares it and acts in one tmux command queue (`if-shell -F`), so a session that took the same name is never attached, renamed or ended. [Transport](transport.md#session-identity) describes the attach check.
 
 `--snapshot` and `sessions --json` print one JSON object. The app reads it through `BackendClient.sessions` in [`backend.ts`](../app/backend.ts).
 
@@ -115,6 +115,7 @@ The helper validates each argument, runs tmux commands on the socket and exits. 
 | --- | --- |
 | `sessions[].name`, `identity` | The tmux session name and its identity |
 | `sessions[].managed` | True when Tokiwa made the session: it has the tmux option `@tokiwa_session` |
+| `sessions[].temp` | True for a temp session: it has the tmux option `@tokiwa_temp` |
 | `sessions[].clients`, `windows` | `#{session_attached}` and `#{session_windows}` |
 | `sessions[].cwd` | `#{pane_current_path}` of the current pane |
 | `sessions[].project` | `@tokiwa_project`, or `cwd` when the session has no label |
@@ -182,7 +183,7 @@ The app keeps a small amount of state on the Mac.
 | --- | --- |
 | A detach | The session keeps running on the host. The app closes the view |
 | A connection drops | The session keeps running on the host. The view stays, and its row shows `○ view closed` for a minute; Enter or `r` attaches it again, and `d` closes the view |
-| The app quits | Remote sessions keep running; local shells end. The app asks first when a program runs in a local shell |
+| The app quits | Remote sessions keep running, except host temp sessions that run only shells: the host ends them. Local shells end. The app asks first when a program runs in a local shell |
 | The service stops | Every session ends (`KillMode=control-group`). Nothing restarts the service |
 | The tmux server is down | Every helper call fails; no call starts a new server |
 | The AWS sign-in expired | App reads fail with `AWS authentication failed.` The session list offers `l`, which runs `tokiwa login` in a local view. Attached sessions keep running on the host |
