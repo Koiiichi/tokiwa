@@ -588,13 +588,30 @@ class SessionModel(ModelHelpers, Server):
         self.helper('ensure', 'regular')
         self.assertIs(self.rows()['regular']['temp'], False)
 
-    def test_a_shell_from_a_temp_session_is_temp_and_has_no_project(self):
+    def test_a_temp_shell_from_a_session_is_a_temp_child_in_its_directory(self):
         self.helper('temp', 'temp-1')
-        self.helper('new', 'temp-2', 'temp-1')
+        self.tm('send-keys', '-t', '=temp-1:', 'cd /tmp', 'Enter')
+        for _ in range(100):
+            if self.rows()['temp-1']['cwd'].endswith('tmp'):
+                break
+            time.sleep(.05)
+        self.helper('temp', 'temp-2', 'temp-1')
         rows = self.rows()
         self.assertIs(rows['temp-2']['temp'], True)
         self.assertEqual(rows['temp-2']['parent'], rows['temp-1']['identity'].split(':')[1])
+        self.assertEqual(rows['temp-2']['cwd'], rows['temp-1']['cwd'])
         self.assertEqual(self.tm('show-options', '-qv', '-t', '=temp-2:', '@tokiwa_project').stdout, '')
+
+    def test_a_new_shell_from_a_temp_session_is_regular(self):
+        # Open in Ghostty and `tokiwa new --from` make a regular session, which no leave ends.
+        self.helper('temp', 'temp-1')
+        self.helper('new', 'shell-x', 'temp-1')
+        self.assertIs(self.rows()['shell-x']['temp'], False)
+
+    def test_temp_from_a_missing_source_fails(self):
+        result = self.helper('temp', 'temp-2', 'nobody')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('The source session no longer exists', result.stderr)
 
     def test_a_project_move_clears_the_temp_mark(self):
         self.helper('temp', 'temp-1')
@@ -1613,10 +1630,10 @@ class TempEnd(ModelHelpers, Server):
         self.assertTrue(self.alive('temp-1'))
 
     def wait_for_child(self, name):
-        """Wait until a pane shell of the session has a child process."""
+        """Wait until a pane shell of the session runs `sleep`. A shell can start helpers of its own first."""
         for _ in range(200):
             pids = self.tm('list-panes', '-s', '-t', '=' + name, '-F', '#{pane_pid}').stdout.split()
-            if any(subprocess.run(['pgrep', '-P', pid], capture_output=True).returncode == 0 for pid in pids):
+            if any(subprocess.run(['pgrep', '-x', '-P', pid, 'sleep'], capture_output=True).returncode == 0 for pid in pids):
                 return
             time.sleep(.05)
         self.fail(f'No pane of {name} started a child process.')

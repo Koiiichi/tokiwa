@@ -938,8 +938,12 @@ esac
         self.assertIn('start-session', calls)
         self.assertIn('terminal-session.sh temp temp-1 ||', calls)
 
+    def test_temp_from_a_source_passes_the_source(self):
+        self.run_cli_in_terminal('temp', 'temp-2', '--from', 'temp-1')
+        self.assertIn('terminal-session.sh temp temp-2 temp-1 ||', (self.home / 'calls').read_text())
+
     def test_temp_needs_exactly_one_valid_name(self):
-        for args in [('temp',), ('temp', 'temp-1', 'extra'), ('temp', 'bad;name')]:
+        for args in [('temp',), ('temp', 'temp-1', 'extra'), ('temp', 'bad;name'), ('temp', 'temp-2', '--from', 'a;b')]:
             self.assertNotEqual(self.run_cli(*args).returncode, 0, args)
         self.assertFalse((self.home / 'calls').exists())
 

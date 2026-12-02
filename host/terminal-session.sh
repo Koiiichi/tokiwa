@@ -83,8 +83,8 @@ case "$mode" in
  secret|secret-remove) valid_secret "$name" || fail 'Use a secret name of letters, digits and underscores. PATH, HOME, SHELL, USER, LOGNAME, PWD, BROWSER, PS1 and names that start with TOKIWA_ or TMUX are refused.' ;;
  *) fail 'Unknown terminal command.' ;;
 esac
-[[ $mode == new || $mode == project || $mode == end || $mode == end-temp || $mode == attach || $mode == create || $mode == rename || $mode == capture || $mode == view || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == claim || $mode == release || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-read || $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image || -z $extra ]] || fail 'Too many arguments.'
-if [[ $mode == new && -n $extra ]]; then valid_name "$extra" || fail 'The source session name is invalid.'; fi
+[[ $mode == new || $mode == temp || $mode == project || $mode == end || $mode == end-temp || $mode == attach || $mode == create || $mode == rename || $mode == capture || $mode == view || $mode == interrupt || $mode == freeze || $mode == resume || $mode == state || $mode == claim || $mode == release || $mode == agent-state || $mode == agent-wait || $mode == agent-send || $mode == agent-read || $mode == agent-answer || $mode == agent-relaunch || $mode == paste-image || -z $extra ]] || fail 'Too many arguments.'
+if [[ ( $mode == new || $mode == temp ) && -n $extra ]]; then valid_name "$extra" || fail 'The source session name is invalid.'; fi
 if [[ $mode == health ]]; then
  exec python3 "$(dirname "$0")/workbench-health.py"
 fi
@@ -1805,13 +1805,10 @@ PY_CREATE
    project=$(tm show-options -qv -t "=$extra:" @tokiwa_project)
    [[ -n $project ]] || project=$workdir
    parent=$(tm display-message -p -t "=$extra:" '#{session_id}')
-   # A shell from a temp session is temp too, and joins no project.
-   if [[ $(tm show-options -qv -t "=$extra:" @tokiwa_temp) == 1 ]]; then temp=1; project=''; fi
   fi
   [[ -d $workdir && -x $workdir ]] || fail 'The source directory is unavailable.'
   start_shell "$name" "$workdir"
   [[ -z $project ]] || tm set-option -t "=$name:" @tokiwa_project "$project"
-  [[ -z ${temp:-} ]] || tm set-option -t "=$name:" @tokiwa_temp 1
   # The shell opened from another session lists under it as a child.
   [[ -z ${parent:-} ]] || tm set-option -t "=$name:" @tokiwa_parent "$parent" ;;
 
@@ -1832,8 +1829,16 @@ PY_CREATE
    tm if-shell -F -t "$old_id" "#{&&:#{==:#{pid}:#{session_id}:#{session_created},$identity},#{==:#{session_attached},0}}" \
     "kill-session -t '$old_id'" >/dev/null 2>&1 && audit end-temp "$identity"
   done < <(tm list-sessions -F $'#{?#{==:#{@tokiwa_temp},1},1,0}\t#{session_attached}\t#{?session_last_attached,#{session_last_attached},0}\t#{session_created}\t#{pid}:#{session_id}:#{session_created}')
+  # With SOURCE (Shell here on a temp shell), the new temp session is its child, in its directory.
+  if [[ -n $extra ]]; then
+   tm has-session -t "=$extra" 2>/dev/null || fail 'The source session no longer exists.'
+   workdir=$(tm display-message -p -t "=$extra:" '#{pane_current_path}')
+   parent=$(tm display-message -p -t "=$extra:" '#{session_id}')
+   [[ -d $workdir && -x $workdir ]] || fail 'The source directory is unavailable.'
+  fi
   start_shell "$name" "$workdir"
-  tm set-option -t "=$name:" @tokiwa_temp 1 ;;
+  tm set-option -t "=$name:" @tokiwa_temp 1
+  [[ -z ${parent:-} ]] || tm set-option -t "=$name:" @tokiwa_parent "$parent" ;;
 
  attach)
   tm has-session -t "=$name" 2>/dev/null || fail 'This session does not exist. Use tokiwa sessions or tokiwa new NAME.'

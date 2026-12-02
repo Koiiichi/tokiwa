@@ -321,12 +321,17 @@ export class BackendClient {
       source: current,
     };
   }
-  /** The command that starts a temp session on the host and attaches it. */
-  async tempCommand(name: string) {
+  /**
+   * The command that starts a temp session on the host and attaches it. With `source`, the session
+   * opens in the directory of the source and lists under it.
+   */
+  async tempCommand(name: string, source?: SessionRef) {
     sessionName(name);
     if ((await this.sessions()).some((s) => s.name === name))
       throw new Error("The temp shell name already exists. No session was started.");
-    return [this.launcher, "temp", name];
+    return source
+      ? [this.launcher, "temp", name, "--from", sessionName(source.name)]
+      : [this.launcher, "temp", name];
   }
   /**
    * End a temp session only while it runs only shells. The host checks the identity and the panes in

@@ -46,7 +46,9 @@ Open the dashboard. Use attach NAME to enter a terminal directly.
   attach NAME [IDENTITY]
                 Attach to an existing terminal; with IDENTITY, only that exact session
   new NAME --from SOURCE  Open a shell in SOURCE’s current directory
-  temp NAME     Create a temp terminal in no project and attach; the app ends it when you leave it
+  temp NAME [--from SOURCE]
+                Create a temp terminal in no project and attach; the app ends it when you leave it.
+                With --from, it opens in SOURCE’s current directory and lists under SOURCE
   project NAME PROJECT  Put a session in a project: a name path such as studio/api, or a directory
   create NAME (--dir DIRECTORY | --folder FOLDER) [--subfolder NAME] [--project PROJECT] [--run COMMAND]
                 Create a session in a directory, or in a new folder in the workbench folder;
@@ -297,7 +299,9 @@ print(hashlib.sha256(data).hexdigest(), len(data))
   # The host refuses an attached session when it gets check-clients; --attached-ok sends no flag.
   [[ $# -eq 4 ]] || lines=check-clients ;;
  temp)
-  [[ $# -eq 2 && $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]] || fail 'Use temp NAME, with a session name of 1 to 48 letters, digits, hyphens or underscores.' ;;
+  [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]] && { [[ $# -eq 2 ]] || [[ $# -eq 4 && $3 == --from && $4 =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]]; } ||
+   fail 'Use temp NAME [--from SOURCE], with session names of 1 to 48 letters, digits, hyphens or underscores.'
+  [[ $# -eq 2 ]] || extra=$4 ;;
  new|attach|view|project)
   [[ $# -ge 2 && $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]] || fail 'Use a session name of 1 to 48 letters, digits, hyphens or underscores. Start with a letter or digit.'
   if [[ $mode == new && $# -eq 4 && $3 == --from ]]; then

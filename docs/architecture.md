@@ -9,7 +9,7 @@ This page names each part, what it owns and how data moves between the parts. Fo
 | Part | File | Runs on | Owns | Does not own |
 | --- | --- | --- | --- | --- |
 | Host service | [`cloud-workbench.service`](../host/units/cloud-workbench.service) | Host, as `agent-workspace` | The tmux server process, its sandbox and its limits | The sessions inside tmux; a restart of tmux after it exits (`Restart=no`) |
-| tmux server | [`start-workbench.sh`](../host/start-workbench.sh) configures it | Host, in the service | Sessions, windows, panes and their processes; the options `@tokiwa_project`, `@tokiwa_parent` and `@tokiwa_name`; bell flags | Saved projects; anything on the Mac |
+| tmux server | [`start-workbench.sh`](../host/start-workbench.sh) configures it | Host, in the service | Sessions, windows, panes and their processes; the options `@tokiwa_project`, `@tokiwa_parent`, `@tokiwa_temp` and `@tokiwa_name`; bell flags | Saved projects; anything on the Mac |
 | Host helper | [`terminal-session.sh`](../host/terminal-session.sh) | Host, as `agent-workspace`, once per launcher command | Checks of names and session identities; the snapshot; `projects.json` | The tmux server: it never starts one (`tmux -N`); AWS |
 | Link helper | [`tokiwa-open`](../host/tokiwa-open) | Host, in a session, as `$BROWSER` | One link request to the terminal of its session | Opening the link: the app decides |
 | Session Manager | AWS Systems Manager | AWS | The only path between the Mac and the host | Session state |

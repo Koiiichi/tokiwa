@@ -182,3 +182,48 @@ test("a hidden local temp shell that skipped the question stays when busy and en
     await p.finish();
   }
 });
+
+test("x on a local temp shell with a background job asks first", async () => {
+  const p = await open();
+  try {
+    await p.run("sleep 30 &");
+    p.app.askClose(p.temp);
+    await p.t.renderOnce();
+    expect(p.app.closing?.shell).toBe(p.temp);
+    expect(p.app.shells).toContain(p.temp);
+  } finally {
+    await p.finish();
+  }
+});
+
+test("c on a busy local temp child asks first", async () => {
+  const p = await open();
+  try {
+    await p.app.shellHere();
+    const child = p.app.shells[p.app.active];
+    await pause(200);
+    child.adapter.write("sleep 30 &\r");
+    for (let i = 0; i < 150 && !childOf(child.child.pid); i++) await pause(20);
+    p.app.closeAuxiliary();
+    await pause();
+    expect(p.app.shells).toContain(child);
+    expect(p.app.closing?.shell).toBe(child);
+  } finally {
+    await p.finish();
+  }
+});
+
+test("ending a local temp shell with x also ends its idle temp child", async () => {
+  const p = await open();
+  try {
+    await p.app.shellHere();
+    const child = p.app.shells[p.app.active];
+    await pause(200);
+    p.app.askClose(p.temp);
+    await pause();
+    expect(p.app.shells).not.toContain(p.temp);
+    expect(p.app.shells).not.toContain(child);
+  } finally {
+    await p.finish();
+  }
+});

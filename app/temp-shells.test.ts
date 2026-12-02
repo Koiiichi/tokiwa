@@ -186,9 +186,14 @@ test("n on a host temp shell names the child temp-N and marks its view temp", as
   source.remote = row("temp-1", 7, { temp: true });
   p.app.active = p.app.shells.indexOf(source);
   let asked = "";
-  p.app.backend.shellCommand = async (_ref, name) => {
+  let from: string | undefined;
+  p.app.backend.shellCommand = async () => {
+    throw new Error("Shell here on a temp shell asks for a temp child, not a regular shell.");
+  };
+  p.app.backend.tempCommand = async (name, source) => {
     asked = name;
-    return { command: ["/bin/sh", "-c", "exec cat"], source: source.remote! };
+    from = source?.name;
+    return ["/bin/sh", "-c", "exec cat"];
   };
   p.app.backend.sessions = async () => [
     row("temp-1", 7, { temp: true }),
@@ -198,6 +203,7 @@ test("n on a host temp shell names the child temp-N and marks its view temp", as
     await p.app.shellHere();
     const child = p.app.shells[p.app.active];
     expect(asked).toBe("temp-2");
+    expect(from).toBe("temp-1");
     expect(child.temp).toBe(true);
     expect(child.remote?.identity).toBe("1:$8:1");
   } finally {

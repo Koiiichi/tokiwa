@@ -73,6 +73,13 @@ test("tempCommand starts a temp session and refuses a taken name", async () => {
     JSON.stringify({ sessions: [{ ...ref, name: "temp-1" }] }),
   );
   expect(await b.tempCommand("temp-2")).toEqual(["/launcher", "temp", "temp-2"]);
+  expect(await b.tempCommand("temp-2", { ...ref, name: "temp-1" })).toEqual([
+    "/launcher",
+    "temp",
+    "temp-2",
+    "--from",
+    "temp-1",
+  ]);
   await expect(b.tempCommand("temp-1")).rejects.toThrow();
   await expect(b.tempCommand("bad name")).rejects.toThrow();
 });

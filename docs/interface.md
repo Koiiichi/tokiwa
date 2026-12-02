@@ -43,7 +43,7 @@ The screen has a header, a problem band of two rows while the link fails, a navi
 | Workspace | The session list and the terminal views. The app opens on this view with the keyboard in the session list, unless `--attach` names a session. |
 | Health | The instance, the spend estimate, the workbench limits, storage and network. See [Health](health.md). |
 
-Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view.
+Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view, and a [temp shell](#temp-shells) that ends removes its own.
 
 Until a session is attached, the right side shows `No session attached`, a status line, and `t opens a temp shell · ? shortcuts`. The status line tells how to attach a session. When the list has no sessions, it gives the same state as the list instead: `Reading sessions…` until the first read ends, `No sessions read.` after a failed read, or `The session list is empty.` No shell starts by itself.
 

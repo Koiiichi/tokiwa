@@ -190,3 +190,41 @@ test("the quit-time end runs in a process that outlives the app's own calls", as
   for (let i = 0; i < 100 && !existsSync(done); i++) await pause(20);
   expect(await Bun.file(done).text()).toBe("end-temp temp-1 1:$7:1\n");
 });
+
+test("a host temp session opened from the list is a temp view, and leaving it ends it", async () => {
+  const p = await open();
+  try {
+    // A fresh attach from the list: the view comes from the row, not from T.
+    p.temp.temp = undefined;
+    p.app.discardView(p.temp);
+    p.app.attachRemote = (async () => {}) as any;
+    const view = p.app.startShell("temp-1", true, homedir(), ["/bin/sh", "-c", "exec cat"])!;
+    view.remote = ref("temp-1", 7);
+    await p.app.refreshSessions();
+    expect(view.temp).toBe(true);
+    p.app.active = p.app.shells.indexOf(view);
+    p.app.layoutPanes();
+    await p.switchAway();
+    await pause();
+    expect(p.ends()).toEqual([["end-temp", "temp-1", "1:$7:1"]]);
+  } finally {
+    await p.finish();
+  }
+});
+
+test("c on a host temp child pane ends the child", async () => {
+  const p = await open([ref("temp-1", 7), ref("temp-2", 8, { parent: "$7" })]);
+  try {
+    const child = p.app.startShell("temp-2", true, homedir(), ["/bin/sh", "-c", "exec cat"])!;
+    child.temp = true;
+    child.remote = ref("temp-2", 8, { parent: "$7" });
+    p.app.pair = [p.temp, child];
+    p.app.active = p.app.shells.indexOf(child);
+    p.app.layoutPanes();
+    p.app.closeAuxiliary();
+    await pause();
+    expect(p.ends()).toEqual([["end-temp", "temp-2", "1:$8:1"]]);
+  } finally {
+    await p.finish();
+  }
+});

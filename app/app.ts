@@ -1563,7 +1563,13 @@ export class App {
     let shell: Shell | undefined;
     try {
       if (source.remote) {
-        const prepared = await this.backend.shellCommand(source.remote, name);
+        // A temp source asks the host for a temp child; any other source for a regular shell.
+        const prepared = source.temp
+          ? {
+              command: await this.backend.tempCommand(name, source.remote),
+              source: source.remote,
+            }
+          : await this.backend.shellCommand(source.remote, name);
         if (this.disposed) return;
         shell = this.startShell(name, true, homedir(), prepared.command);
         if (!shell) return;
@@ -1739,6 +1745,16 @@ export class App {
   closeAuxiliary() {
     if (!this.pair) return;
     const [source, auxiliary] = this.pair;
+    // Closing a temp view leaves it: a local one that runs a program asks first.
+    if (auxiliary.temp && this.isLocal(auxiliary) && !auxiliary.exited) {
+      const program = runningProgram(auxiliary.child.pid);
+      if (program) {
+        this.closing = { shell: auxiliary, program, quit: false, leave: () => {} };
+        this.redrawEnding();
+        return;
+      }
+    }
+    if (auxiliary.temp && auxiliary.remote) this.leaveHost(auxiliary.remote);
     auxiliary.adapter.closeTransport();
     // Closing the view closes only its local transport. Remote state remains owned by the backend.
     auxiliary.pane.destroyRecursively();
@@ -2277,10 +2293,11 @@ export class App {
         ? new Map(this.remoteSessions.map((r) => [r.name, r]))
         : new Map();
       this.remoteSessions = this.keepCreated(rows, started);
-      // A host temp session that moved to a project is a regular session now: its view stays.
+      // A view follows the temp mark of its session: a view attached from the list becomes temp,
+      // and one whose session moved to a project becomes a regular view.
       for (const shell of this.shells) {
         const ref = shell.remote && rows.find((r) => r.identity === shell.remote!.identity);
-        if (shell.temp && ref && !ref.temp) shell.temp = false;
+        if (ref) shell.temp = !!ref.temp;
       }
       // A seen bell stays hidden until the host reports the session without a bell.
       for (const [name, identity] of this.acknowledged) {
@@ -2617,9 +2634,12 @@ export class App {
   }
   /** Close a local shell. While a program runs in it, ask first. */
   askClose(shell: Shell) {
+    // A temp shell also counts its background jobs: closing it ends them.
     const program = shell.exited
       ? undefined
-      : foregroundProgram(shell.child.pid);
+      : shell.temp
+        ? runningProgram(shell.child.pid)
+        : foregroundProgram(shell.child.pid);
     if (program) {
       this.closing = { shell, program, quit: false };
       this.redrawEnding();
@@ -2628,7 +2648,13 @@ export class App {
   closeLocal(shell: Shell, notice = `closed ${shell.name}`) {
     this.closing = undefined;
     this.closeEndedView(shell, notice);
+    if (shell.temp) this.leaveTempChildren(shell);
     this.redrawEnding();
+  }
+  /** A local temp child ends with its source, by the same rules as its source. */
+  leaveTempChildren(shell: Shell) {
+    for (const child of this.shells.filter((s) => s.tempParent === shell.name))
+      this.leaveTemp(child);
   }
   /** Quit. While a program runs in a local shell, ask first: quitting ends the local shells. */
   askQuit() {
@@ -2695,8 +2721,6 @@ export class App {
       if (runningProgram(shell.child.pid))
         this.notify(`${shell.name} kept · a program runs · x ends`);
       else this.closeLocal(shell, `ended ${shell.name}`);
-      for (const child of this.shells.filter((s) => s.tempParent === shell.name))
-        this.leaveTemp(child);
     } else if (shell.remote) this.leaveHost(shell.remote);
   }
   /** The host temp sessions opened from `ref` with Shell here. */
@@ -3243,6 +3267,7 @@ export class App {
           adapter,
           child: adapter.child,
           remote: ref,
+          temp: ref.temp,
           lastOutput: 0,
           exited: false,
         };
@@ -4098,7 +4123,8 @@ export class App {
     if (remote && end && !this.disposed && shell.temp) {
       // A detach leaves a host temp shell; any other end means that its session ended.
       this.closeEndedView(shell, end === "detached" ? undefined : `ended ${shell.name}`);
-      if (end === "detached" && shell.remote) this.leaveHost(shell.remote);
+      // A detach leaves the session; a session that ended leaves its temp children.
+      if (shell.remote) this.leaveHost(shell.remote);
       return;
     }
     if (remote && end && !this.disposed) {
@@ -4112,8 +4138,11 @@ export class App {
       return;
     }
     // A temp shell that exits leaves no row.
-    if (shell.temp && !remote && !this.disposed)
-      return this.closeEndedView(shell, `ended ${shell.name}`);
+    if (shell.temp && !remote && !this.disposed) {
+      this.closeEndedView(shell, `ended ${shell.name}`);
+      this.leaveTempChildren(shell);
+      return;
+    }
     this.updateActivity();
     if (
       this.disposed ||
