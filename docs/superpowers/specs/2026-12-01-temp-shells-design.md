@@ -10,7 +10,7 @@ A temp shell is a terminal that leaves nothing behind. It ends when the owner is
 
 ## Goals
 
-- One key opens a temp shell in the pane: `t` on the Mac, `T` (Shift+t) on the host. The search (Ctrl+K) lists both: **Temp shell (Mac)** and **Temp shell (host)**.
+- One key opens a temp shell in the pane: `t` on the Mac, `T` (Shift+t) on the host. The search (Ctrl+K) lists both: **Temp shell (local)** and **Temp shell (host)**.
 - A temp shell lists in a `temp` group at the end of the list, after `local`. It belongs to no project. The host never writes it to `projects.json`.
 - It ends when the owner leaves it (see Lifecycle). Its row then disappears. No `·` row stays.
 - When a program other than the shell runs in it, leaving does not end it: a local temp shell asks first, and a host temp shell stays in `temp` and says so.
@@ -79,7 +79,7 @@ The host ends a temp session that has had no client for 24 hours, by the same id
 
 ## Names
 
-Temp shells are named `temp-N`, with the smallest N that no temp shell uses, counted across the Mac and the host, so that two temp shells never share a name. Each row of the `temp` group says where it runs: `mac` or `host`, dim, after the name. A rename (`p` to a project, or **Rename session**) keeps the session.
+Temp shells are named `temp-N`, with the smallest N that no temp shell uses, counted across the Mac and the host, so that two temp shells never share a name. Each row of the `temp` group says where it runs: `local` or `host`, dim, after the name. A rename (`p` to a project, or **Rename session**) keeps the session.
 
 ## Approaches
 
@@ -107,7 +107,7 @@ The owner chose A.
 - The `temp` group sits after `local`.
 - `p` on a local temp shell keeps it as a regular local shell.
 - The 24-hour end for a host temp shell without a client.
-- The names `temp-N`, counted across the Mac and the host, with a dim `mac` or `host` on each row.
+- The names `temp-N`, counted across the Mac and the host, with a dim `local` or `host` on each row.
 - `n` on a temp shell opens a temp child that ends with its source.
 - `w` (narrow and focus layouts) and `]` do not count as leaving; `x` ends a temp shell with the existing question.
 - The leave rules differ by place: the Mac asks in place, the host never waits (the owner chose the second).
