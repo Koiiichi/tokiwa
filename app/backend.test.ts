@@ -81,6 +81,10 @@ test("tempCommand starts a temp session and refuses a taken name", async () => {
     "temp-1",
   ]);
   await expect(b.tempCommand("temp-1")).rejects.toThrow();
+  // A source that the snapshot no longer holds with the same identity is refused.
+  await expect(
+    b.tempCommand("temp-2", { ...ref, name: "temp-1", identity: "9:$9:9" }),
+  ).rejects.toThrow();
   await expect(b.tempCommand("bad name")).rejects.toThrow();
 });
 test("endTemp reads ended, kept and gone from the last line, and rejects other output", async () => {

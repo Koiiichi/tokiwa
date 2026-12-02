@@ -170,10 +170,13 @@ test("n on a local temp shell opens a temp child listed under it that ends with 
       ["temp-1", false],
       ["temp-2", true],
     ]);
-    // Both are idle: leaving the pair ends the source and its child.
-    p.app.leaveTemp(source);
+    // Both are idle: another view takes the pane, and the source and its child end.
+    const other = p.app.startShell("other", false, "/tmp")!;
+    p.app.active = p.app.shells.indexOf(other);
+    p.app.layoutPanes();
     await Bun.sleep(60);
-    expect(p.app.shells).toEqual([]);
+    expect(p.app.shells.map((s) => s.name)).toEqual(["other"]);
+    expect(source.temp).toBe(true);
   } finally {
     p.t.renderer.destroy();
   }

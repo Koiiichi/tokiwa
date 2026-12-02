@@ -1507,11 +1507,16 @@ PY_SNAPSHOT
   # The answer is one word: ended, kept or gone.
   tm has-session -t "=$name" 2>/dev/null || { printf 'gone\n'; exit; }
   session_id=${extra#*:}; session_id=${session_id%%:*}
+  # The app leaves the session now: a session that it keeps counts as used from this time.
+  tm set-option -t "=$name:" @tokiwa_used "$(date +%s)" 2>/dev/null || true
   # A pane shell with a child process runs a job: in the foreground, or in the background (cmd &,
   # nohup cmd &), where the prompt looks idle. Ending the shell would stop or orphan it. A program
   # that detached itself (setsid, a daemon) is no child, and it outlives the shell anyway.
   while read -r dead pid; do
-   [[ $dead == 1 ]] || ! pgrep -P "$pid" >/dev/null || { printf 'kept\n'; exit; }
+   [[ $dead == 1 ]] && continue
+   # pgrep answers 1 for no child; any other failure keeps the session rather than end a job.
+   found=0; pgrep -P "$pid" >/dev/null || found=$?
+   (( found == 1 )) || { printf 'kept\n'; exit; }
   done < <(tm list-panes -s -t "=$name" -F '#{pane_dead} #{pane_pid}')
   # Empty when every live pane runs a shell; the shells are those of SHELLS in app/sessions.ts.
   busy='#{W:#{P:#{?pane_dead,,#{?#{m/r:^-?(bash|zsh|sh|dash|fish|ksh|tcsh|csh)$,#{pane_current_command}},,x}}}}'
@@ -1818,17 +1823,21 @@ PY_CREATE
   # a day, so that leftovers do not collect.
   tm has-session -t "=$name" 2>/dev/null && fail 'This session exists. Use tokiwa attach NAME.'
   idle_limit=${TOKIWA_TEMP_IDLE_SECONDS:-86400}
+  [[ $idle_limit =~ ^[0-9]+$ ]] || idle_limit=86400
   now=$(date +%s)
-  # read joins empty tab fields, so the format gives every field a value: 0 for no mark and for a
-  # session that was never attached.
-  while IFS=$'\t' read -r mark attached last created identity; do
+  # read joins empty tab fields, so the format gives every field a value: 0 for no mark, for a
+  # session that was never attached and for one that the app never left. tmux does not move
+  # session_last_attached at a detach, so @tokiwa_used (set by end-temp) marks the app's last leave.
+  while IFS=$'\t' read -r mark attached last used created swept identity; do
    [[ $mark == 1 && $attached == 0 ]] || continue
+   (( used > last )) && last=$used
    (( last > created )) || last=$created
    (( now - last > idle_limit )) || continue
    old_id=${identity#*:}; old_id=${old_id%%:*}
-   tm if-shell -F -t "$old_id" "#{&&:#{==:#{pid}:#{session_id}:#{session_created},$identity},#{==:#{session_attached},0}}" \
-    "kill-session -t '$old_id'" >/dev/null 2>&1 && audit end-temp "$identity"
-  done < <(tm list-sessions -F $'#{?#{==:#{@tokiwa_temp},1},1,0}\t#{session_attached}\t#{?session_last_attached,#{session_last_attached},0}\t#{session_created}\t#{pid}:#{session_id}:#{session_created}')
+   answer=$(tm if-shell -F -t "$old_id" "#{&&:#{==:#{pid}:#{session_id}:#{session_created},$identity},#{&&:#{==:#{@tokiwa_temp},1},#{==:#{session_attached},0}}}" \
+    "kill-session -t '$old_id'" "display-message -p kept" 2>/dev/null) || continue
+   [[ -n $answer ]] || ( name=$swept; audit end-temp "$identity" )
+  done < <(tm list-sessions -F $'#{?#{==:#{@tokiwa_temp},1},1,0}\t#{session_attached}\t#{?session_last_attached,#{session_last_attached},0}\t#{?@tokiwa_used,#{@tokiwa_used},0}\t#{session_created}\t#{session_name}\t#{pid}:#{session_id}:#{session_created}')
   # With SOURCE (Shell here on a temp shell), the new temp session is its child, in its directory.
   if [[ -n $extra ]]; then
    tm has-session -t "=$extra" 2>/dev/null || fail 'The source session no longer exists.'

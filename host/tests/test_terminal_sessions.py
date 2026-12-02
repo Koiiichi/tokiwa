@@ -1673,6 +1673,36 @@ class TempEnd(ModelHelpers, Server):
         self.assertTrue(self.alive('regular'))
         self.assertTrue(self.alive('temp-2'))
 
+    def test_a_kept_temp_session_counts_as_used_when_the_app_leaves_it(self):
+        # tmux does not move session_last_attached at a detach, so the app's leave marks the use.
+        self.helper('temp', 'temp-1')
+        self.tm('new-window', '-t', '=temp-1:')
+        self.tm('send-keys', '-t', '=temp-1:1', 'sleep 30', 'Enter')
+        self.wait_for_child('temp-1')
+        time.sleep(2.2)
+        self.assertEqual(self.end_temp('temp-1'), 'kept')
+        self.env['TOKIWA_TEMP_IDLE_SECONDS'] = '2'
+        self.helper('temp', 'temp-2')
+        self.assertTrue(self.alive('temp-1'))
+
+    def test_the_sweep_logs_the_session_that_it_ended(self):
+        self.helper('temp', 'temp-1')
+        identity = self.rows()['temp-1']['identity']
+        time.sleep(1.1)
+        self.env['TOKIWA_TEMP_IDLE_SECONDS'] = '0'
+        self.helper('temp', 'temp-2')
+        lines = [json.loads(line) for line in (Path(self.env['TOKIWA_STATE']) / 'audit.log').read_text().splitlines()]
+        swept = [line for line in lines if line.get('action') == 'end-temp']
+        self.assertEqual([(line['name'], line['identity']) for line in swept], [('temp-1', identity)])
+
+    def test_a_bad_idle_limit_ends_nothing(self):
+        self.helper('temp', 'temp-1')
+        marker = Path(self.temp.name) / 'pwned'
+        self.env['TOKIWA_TEMP_IDLE_SECONDS'] = f'a[$(touch {marker})]'
+        self.helper('temp', 'temp-2')
+        self.assertTrue(self.alive('temp-1'))
+        self.assertFalse(marker.exists())
+
     def test_temp_keeps_recent_temp_sessions(self):
         self.helper('temp', 'temp-1')
         self.helper('temp', 'temp-2')

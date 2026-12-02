@@ -41,6 +41,7 @@ export function foregroundProgram(pid: number): string | undefined {
   if (!(foreground > 0) || foreground === group) return undefined;
   return read(["comm="], foreground).split("/").at(-1) || "a program";
 }
+const SHELLS = /^(bash|zsh|sh|dash|fish|ksh|tcsh|csh)$/;
 /**
  * The name of a program that the shell started and that still runs, in the foreground or in the
  * background (`cmd &`, `nohup cmd &`), or nothing while the shell has no child process. Ending the
@@ -49,6 +50,14 @@ export function foregroundProgram(pid: number): string | undefined {
 export function runningProgram(pid: number): string | undefined {
   const foreground = foregroundProgram(pid);
   if (foreground) return foreground;
+  // `exec cmd` replaces the shell: the program keeps its process and has no parent shell.
+  const own = Bun.spawnSync(["ps", "-o", "comm=", "-p", `${pid}`])
+    .stdout.toString()
+    .trim()
+    .split("/")
+    .at(-1)!
+    .replace(/^-/, "");
+  if (own && !SHELLS.test(own)) return own;
   const child = Bun.spawnSync(["ps", "-A", "-o", "ppid=", "-o", "comm="])
     .stdout.toString()
     .split("\n")

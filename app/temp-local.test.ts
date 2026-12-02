@@ -227,3 +227,38 @@ test("ending a local temp shell with x also ends its idle temp child", async () 
     await p.finish();
   }
 });
+
+test("a program that replaced the shell with exec counts as running", async () => {
+  const p = await open();
+  try {
+    await pause(200);
+    p.temp.adapter.write("exec sleep 30\r");
+    for (let i = 0; i < 150 && !/sleep/.test(Bun.spawnSync(["ps", "-o", "comm=", "-p", String(p.temp.child.pid)]).stdout.toString()); i++)
+      await pause(20);
+    await p.switchAway();
+    expect(p.t.captureCharFrame()).toContain("end temp-1? a program runs");
+    expect(p.app.shells[p.app.active]).toBe(p.temp);
+  } finally {
+    await p.finish();
+  }
+});
+
+test("enter on the close-pane question keeps the temp source in the pane", async () => {
+  const p = await open();
+  try {
+    await p.app.shellHere();
+    const child = p.app.shells[p.app.active];
+    await pause(200);
+    child.adapter.write("sleep 30 &\r");
+    for (let i = 0; i < 150 && !childOf(child.child.pid); i++) await pause(20);
+    p.app.closeAuxiliary();
+    await pause();
+    p.t.mockInput.pressEnter();
+    await pause(100);
+    expect(p.app.shells).not.toContain(child);
+    expect(p.app.shells).toContain(p.temp);
+    expect(p.app.shells[p.app.active]).toBe(p.temp);
+  } finally {
+    await p.finish();
+  }
+});

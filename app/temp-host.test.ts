@@ -228,3 +228,42 @@ test("c on a host temp child pane ends the child", async () => {
     await p.finish();
   }
 });
+
+test("reopening a child beside an idle temp parent does not end the parent", async () => {
+  const p = await open([ref("temp-1", 7), ref("temp-2", 8, { parent: "$7" })]);
+  // The real attach starts a launcher; this one opens a view as it does, and takes the pane when asked.
+  p.app.attachRemote = (async (name: string, _id: string, _r: boolean, _w: boolean, _k: unknown, focus = true) => {
+    const view = p.app.startShell(name, true, homedir(), ["/bin/sh", "-c", "exec cat"])!;
+    view.remote = ref(name, 8, { parent: "$7" });
+    view.temp = true;
+    if (focus) p.app.active = p.app.shells.indexOf(view);
+    p.app.layoutPanes();
+    await pause(10);
+  }) as any;
+  try {
+    await p.app.openChildBeside(p.temp);
+    await pause();
+    expect(p.ends()).toEqual([]);
+    expect(p.app.pair?.[0]).toBe(p.temp);
+  } finally {
+    await p.finish();
+  }
+});
+
+test("a host temp shell left before its identity arrives ends once it arrives", async () => {
+  const p = await open([]);
+  let read = 0;
+  p.app.backend.tempCommand = async () => ["/bin/sh", "-c", "exec cat"];
+  p.app.backend.sessions = async () =>
+    ++read < 2 ? [] : [ref("temp-2", 9)];
+  try {
+    const started = p.app.startTempHost();
+    await pause(100);
+    await p.switchAway();
+    await started;
+    await pause();
+    expect(p.ends()).toEqual([["end-temp", "temp-2", "1:$9:1"]]);
+  } finally {
+    await p.finish();
+  }
+}, 15000);

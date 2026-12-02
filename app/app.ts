@@ -484,7 +484,14 @@ export class App {
   endingProject?: { path: string; refs: SessionRef[]; busy?: string };
   /** A question about a local shell with a running program: close that shell, or quit the app. */
   /** A local shell waits for an answer. With `leave`, the owner leaves a temp shell to do `leave`. */
-  closing?: { shell: Shell; program: string; quit: boolean; leave?: () => void };
+  closing?: {
+    shell: Shell;
+    program: string;
+    quit: boolean;
+    leave?: () => void;
+    /** The question of Close pane: enter closes the pane by `leave` alone. */
+    pane?: boolean;
+  };
   /** The temp views that the pane showed at the last layout: one that leaves the pane ends. */
   shownTemps = new Set<Shell>();
   /** The order of the top-level projects, saved in `orderFile`. */
@@ -1531,6 +1538,8 @@ export class App {
       }
       if (!shell.remote && !this.disposed)
         throw new Error(`The temp shell identity is unverified: ${name}.`);
+      // The owner left the view before its identity came: it leaves now.
+      if (!this.visible().includes(shell)) this.leaveTemp(shell);
       this.actionSucceeded("temp shell");
     } catch (e) {
       this.actionFailed("temp shell", e);
@@ -1742,14 +1751,20 @@ export class App {
       },
     ]);
   }
-  closeAuxiliary() {
+  closeAuxiliary(confirmed = false) {
     if (!this.pair) return;
     const [source, auxiliary] = this.pair;
     // Closing a temp view leaves it: a local one that runs a program asks first.
-    if (auxiliary.temp && this.isLocal(auxiliary) && !auxiliary.exited) {
+    if (!confirmed && auxiliary.temp && this.isLocal(auxiliary) && !auxiliary.exited) {
       const program = runningProgram(auxiliary.child.pid);
       if (program) {
-        this.closing = { shell: auxiliary, program, quit: false, leave: () => {} };
+        this.closing = {
+          shell: auxiliary,
+          program,
+          quit: false,
+          pane: true,
+          leave: () => this.closeAuxiliary(true),
+        };
         this.redrawEnding();
         return;
       }
@@ -2654,7 +2669,7 @@ export class App {
   /** A local temp child ends with its source, by the same rules as its source. */
   leaveTempChildren(shell: Shell) {
     for (const child of this.shells.filter((s) => s.tempParent === shell.name))
-      this.leaveTemp(child);
+      this.leaveTemp(child, true);
   }
   /** Quit. While a program runs in a local shell, ask first: quitting ends the local shells. */
   askQuit() {
@@ -2681,7 +2696,8 @@ export class App {
     this.closing = undefined;
     if (asked && yes) {
       if (asked.quit) return this.close();
-      this.closeLocal(asked.shell, asked.leave && `ended ${asked.shell.name}`);
+      if (!asked.pane)
+        this.closeLocal(asked.shell, asked.leave && `ended ${asked.shell.name}`);
       asked.leave?.();
     }
     this.redrawEnding();
@@ -2715,8 +2731,10 @@ export class App {
    * End a temp view that left the pane. A local one that runs a program stays, and the footer says
    * so; this happens only on a path that did not ask first.
    */
-  leaveTemp(shell: Shell) {
+  leaveTemp(shell: Shell, withSource = false) {
     if (!this.shells.includes(shell) || shell.exited || !shell.temp) return;
+    // The view came back to the pane before this ran. A child that ends with its source leaves anyway.
+    if (!withSource && this.visible().includes(shell)) return;
     if (this.isLocal(shell)) {
       if (runningProgram(shell.child.pid))
         this.notify(`${shell.name} kept · a program runs · x ends`);
@@ -3333,8 +3351,9 @@ export class App {
     if (!open()) {
       if (this.shells.length >= 4) return;
       // The child takes the keyboard only from its session in front, not from Health or the search.
+      // A temp parent keeps the pane until the pair holds both, or its leave would end it.
       const front =
-        this.view === "shell" && this.shells[this.active] === parent;
+        this.view === "shell" && this.shells[this.active] === parent && !parent.temp;
       await this.attachRemote(
         child.name,
         child.identity,

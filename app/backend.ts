@@ -327,8 +327,11 @@ export class BackendClient {
    */
   async tempCommand(name: string, source?: SessionRef) {
     sessionName(name);
-    if ((await this.sessions()).some((s) => s.name === name))
+    const rows = await this.sessions();
+    if (rows.some((s) => s.name === name))
       throw new Error("The temp shell name already exists. No session was started.");
+    if (source && !rows.some((s) => s.name === source.name && s.identity === source.identity))
+      throw new Error("The source session changed. No temp shell was started.");
     return source
       ? [this.launcher, "temp", name, "--from", sessionName(source.name)]
       : [this.launcher, "temp", name];
