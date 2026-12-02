@@ -242,8 +242,8 @@ class CollectTests(unittest.TestCase):
             "backup": {
                 "age_s": 600,
                 "consecutive_failures": 2,
-                "entries": 120,
-                "entries_limit": 500,
+                "entries": 83174,
+                "entries_limit": 100000,
                 "bytes": 1,
                 "bytes_limit": 2,
                 "level": "warn",
@@ -260,7 +260,7 @@ class CollectTests(unittest.TestCase):
         sample = self.status_rows(json.dumps(status))
         rows = dict(sample["rows"])
         self.assertEqual(
-            rows["Backup"], "WARN \u00b7 120 of 500 files \u00b7 age 10 min \u00b7 2 failures"
+            rows["Backup"], "83,174 / 100,000 files \u00b7 age 10 min \u00b7 2 failures \u00b7 Warning"
         )
         self.assertEqual(
             rows["Private disk"], "42.5% used \u00b7 10.0% inodes used \u00b7 OK"
@@ -270,9 +270,9 @@ class CollectTests(unittest.TestCase):
     def test_storage_status_adds_a_scratch_row(self):
         gib = 1024**3
         cases = [
-            ({"bytes": int(21.3 * gib), "folders": 14, "level": "ok"}, "OK \u00b7 21.3 GiB in 14 folders"),
-            ({"bytes": 0, "folders": 0, "level": "ok"}, "OK \u00b7 0.0 GiB in 0 folders"),
-            ({"bytes": "many", "folders": 14, "level": "warn"}, "WARN \u00b7 - in 14 folders"),
+            ({"bytes": int(21.3 * gib), "folders": 14, "level": "ok"}, "21.3 GiB in 14 folders \u00b7 OK"),
+            ({"bytes": 0, "folders": 0, "level": "watch"}, "0.0 GiB in 0 folders \u00b7 Watch"),
+            ({"bytes": "many", "folders": 14, "level": "warn"}, "- in 14 folders \u00b7 Warning"),
         ]
         for scratch, row in cases:
             with self.subTest(scratch=scratch):
@@ -285,12 +285,12 @@ class CollectTests(unittest.TestCase):
         now = health.time.time()
         old = {"bytes": 1024**3, "folders": 2, "level": "ok", "surveyed_at": now - 40 * 3600}
         rows = dict(self.status_rows(json.dumps({"backup": {}, "disks": {}, "scratch": old}))["rows"])
-        self.assertEqual(rows["Scratch"], "OK \u00b7 1.0 GiB in 2 folders \u00b7 surveyed 40 h ago")
+        self.assertEqual(rows["Scratch"], "1.0 GiB in 2 folders \u00b7 surveyed 40 h ago \u00b7 OK")
         self.tearDown()
         self.setUp()
         fresh = dict(old, surveyed_at=now - 3600)
         rows = dict(self.status_rows(json.dumps({"backup": {}, "disks": {}, "scratch": fresh}))["rows"])
-        self.assertEqual(rows["Scratch"], "OK \u00b7 1.0 GiB in 2 folders")
+        self.assertEqual(rows["Scratch"], "1.0 GiB in 2 folders \u00b7 OK")
 
     def test_a_status_without_scratch_has_no_scratch_row(self):
         rows = dict(self.status_rows(json.dumps({"backup": {}, "disks": {}}))["rows"])
@@ -301,7 +301,7 @@ class CollectTests(unittest.TestCase):
         sample = self.status_rows(json.dumps({"backup": {"level": None}, "disks": {}}))
         rows = dict(sample["rows"])
         self.assertEqual(
-            rows["Backup"], "- \u00b7 - of - files \u00b7 age - min \u00b7 - failures"
+            rows["Backup"], "- / - files \u00b7 age - min \u00b7 - failures \u00b7 -"
         )
         self.assertEqual(
             rows["Private disk"], "- used \u00b7 - inodes used \u00b7 -"
@@ -318,7 +318,7 @@ class CollectTests(unittest.TestCase):
         self.tearDown()
         self.setUp()
         backup = dict(self.status_rows(huge)["rows"])
-        self.assertEqual(backup.get("Backup"), "- \u00b7 - of - files \u00b7 age - min \u00b7 - failures")
+        self.assertEqual(backup.get("Backup"), "- / - files \u00b7 age - min \u00b7 - failures \u00b7 -")
         self.tearDown()
         self.setUp()
         folder = Path(self.temp.name) / "status-dir"

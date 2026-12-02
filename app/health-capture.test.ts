@@ -14,8 +14,9 @@ test("Health text captures stay readable at 156x40, 100x30 and 62x24", async () 
     for (const text of [
       "Workstation",
       "Authorization:",
-      "Spend (estimate)",
-      "Spent so far:   $110.91 of $350 budget",
+      "Needs attention · Memory · Cache disk",
+      "Spend (estimated)",
+      "Spent so far:   $110.91 / $350.00",
       "Forecast:       $254.03 by Dec 22 · 73% of budget",
       "Month to date:  $110.91",
       "Workbench limits",
@@ -26,7 +27,7 @@ test("Health text captures stay readable at 156x40, 100x30 and 62x24", async () 
   }
   // The fixed sample fits at the two larger sizes; the smallest scrolls.
   for (const width of [156, 100])
-    for (const text of ["State disk", "Received:", "Sampled"])
+    for (const text of ["State disk", "Received:", "Last updated"])
       expect(frames.get(width)).toContain(text);
   expect(frames.get(62)).toContain("↑↓ scroll");
   expect(bar(frames.get(62)!, "Memory")).toBeLessThan(

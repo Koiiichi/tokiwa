@@ -20,6 +20,7 @@ OPTIONAL_DISKS = [("Overflow disk", "/srv/development/overflow")]
 # The host publishes this file when it tracks backup and disk levels. Without it, no row shows.
 STORAGE_STATUS = "/var/lib/agent-platform-public/storage-status.json"
 SCRATCH_STALE_HOURS = 36
+LEVEL_WORDS = {"ok": "OK", "watch": "Watch", "warn": "Warning", "critical": "Critical"}
 STORAGE_STATUS_MAX = 1024 * 1024
 # The launcher starts the command of every connection with this prefix (`helper` in bin/tokiwa).
 CONNECTION = [b"sudo", b"-n", b"runuser", b"-u", b"agent-workspace"]
@@ -183,19 +184,24 @@ def storage_status_rows():
         def percent(value):
             return number(value, lambda v: f"{100 * v:.1f}%")
 
+        # The level is the last word of each row: the app colours a row by it.
         def level(value):
-            return value.upper() if isinstance(value, str) and value else "-"
+            if not isinstance(value, str) or not value:
+                return "-"
+            return LEVEL_WORDS.get(value, value.capitalize())
+
+        def count(value):
+            return number(value, lambda v: f"{v:,.0f}")
 
         backup = section(status.get("backup"))
         private = section(section(status.get("disks")).get("private"))
         rows = [
             [
                 "Backup",
-                f"{level(backup.get('level'))}"
-                f" \u00b7 {number(backup.get('entries'), lambda v: f'{v:g}')}"
-                f" of {number(backup.get('entries_limit'), lambda v: f'{v:g}')} files"
+                f"{count(backup.get('entries'))} / {count(backup.get('entries_limit'))} files"
                 f" \u00b7 age {number(backup.get('age_s'), lambda v: f'{v / 60:.0f}')} min"
-                f" \u00b7 {number(backup.get('consecutive_failures'), lambda v: f'{v:g}')} failures",
+                f" \u00b7 {count(backup.get('consecutive_failures'))} failures"
+                f" \u00b7 {level(backup.get('level'))}",
             ],
             [
                 "Private disk",
@@ -207,15 +213,14 @@ def storage_status_rows():
         if isinstance(status.get("scratch"), dict):
             scratch = status["scratch"]
             row = (
-                f"{level(scratch.get('level'))}"
-                f" \u00b7 {number(scratch.get('bytes'), lambda v: f'{v / 1024**3:.1f} GiB')}"
-                f" in {number(scratch.get('folders'), lambda v: f'{v:g}')} folders"
+                f"{number(scratch.get('bytes'), lambda v: f'{v / 1024**3:.1f} GiB')}"
+                f" in {count(scratch.get('folders'))} folders"
             )
             # The host measures scratch once a day; a figure older than a day and a half did not refresh.
             age = number(scratch.get("surveyed_at"), lambda v: (time.time() - v) / 3600)
             if isinstance(age, float) and age > SCRATCH_STALE_HOURS:
                 row += f" \u00b7 surveyed {age:.0f} h ago"
-            rows.append(["Scratch", row])
+            rows.append(["Scratch", f"{row} \u00b7 {level(scratch.get('level'))}"])
         return rows
     except Exception:
         # Health output must always come out.
