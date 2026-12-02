@@ -97,3 +97,60 @@ test("a session named temp-3 that is not temp stays in its project, and the next
     p.t.renderer.destroy();
   }
 });
+
+test("t opens a local temp shell named temp-1 in the pane, listed in temp as local", async () => {
+  const p = await temps([]);
+  try {
+    p.t.mockInput.pressKey("t");
+    await Bun.sleep(20);
+    await p.t.renderOnce();
+    const shell = p.app.shells[p.app.active];
+    expect(shell.name).toBe("temp-1");
+    expect(shell.temp).toBe(true);
+    expect(shell.remoteName).toBeUndefined();
+    expect(p.titles()).toEqual(["temp"]);
+    expect(p.app.rowWord(p.app.sessionRows()[0], "quiet")).toBe("local");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("T opens a host temp shell and attaches it once its identity shows", async () => {
+  const p = await temps([]);
+  let read = 0;
+  let started: string[] = [];
+  p.app.backend.tempCommand = async (name) => {
+    started = [name];
+    return ["/bin/sh", "-c", "printf 'bash-5.2$ '; exec /bin/cat"];
+  };
+  p.app.backend.sessions = async () =>
+    ++read < 2 ? [] : [row("temp-1", 7, { temp: true })];
+  try {
+    await p.app.startTempHost();
+    const shell = p.app.shells[p.app.active];
+    expect(started).toEqual(["temp-1"]);
+    expect(shell.name).toBe("temp-1");
+    expect(shell.temp).toBe(true);
+    expect(shell.remote?.identity).toBe("1:$7:1");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("Shift+t runs the host temp action, and the search lists both temp shells", async () => {
+  const p = await temps([]);
+  let ran = false;
+  p.app.startTempHost = async () => {
+    ran = true;
+  };
+  try {
+    p.t.mockInput.pressKey("T", { shift: true });
+    await Bun.sleep(20);
+    expect(ran).toBe(true);
+    const labels = p.app.createActions().map((a) => a.label);
+    expect(labels).toContain("Temp shell (local)");
+    expect(labels).toContain("Temp shell (host)");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});

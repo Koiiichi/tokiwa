@@ -927,14 +927,8 @@ export class App {
         available: () => !!this.currentError(),
         run: () => this.toggleDetails(),
       },
-      "local-shell": {
-        run: () => {
-          const shell = this.startShell(undefined, false, localDirectory);
-          if (shell) this.active = this.shells.indexOf(shell);
-          this.listFocused = false;
-          this.show("shell");
-        },
-      },
+      "local-shell": { run: () => this.startTempLocal() },
+      "temp-host": { run: () => void this.startTempHost() },
       "local-group": {
         run: () => {
           for (const name of groups.shells)
@@ -1472,6 +1466,49 @@ export class App {
     this.listFocused = false;
     this.show("shell");
     this.record("pane-focus", { name: this.shells[this.active]?.name });
+  }
+  /** Open a temp shell on this computer in the pane: `t`. */
+  startTempLocal() {
+    const shell = this.startShell(this.nextTempName(), false, localDirectory);
+    if (shell) {
+      shell.temp = true;
+      this.active = this.shells.indexOf(shell);
+    }
+    this.listFocused = false;
+    this.show("shell");
+  }
+  /**
+   * Open a temp shell on the host in the pane: `T`. The view takes the place of the session at once;
+   * its identity comes from the next snapshots, as for Shell here.
+   */
+  async startTempHost() {
+    if (this.disposed) return;
+    const name = this.nextTempName();
+    let shell: Shell | undefined;
+    try {
+      const command = await this.backend.tempCommand(name);
+      if (this.disposed) return;
+      shell = this.startShell(name, true, homedir(), command);
+      if (!shell) return;
+      shell.temp = true;
+      this.active = this.shells.indexOf(shell);
+      this.listFocused = false;
+      this.show("shell");
+      for (let attempt = 0; attempt < 6 && !this.disposed && !shell.exited; attempt++) {
+        await Bun.sleep(2000);
+        const found = (await this.backend.sessions()).find((s) => s.name === name);
+        if (found) {
+          shell.remote = found;
+          shell.cwd = found.cwd;
+          break;
+        }
+      }
+      if (!shell.remote && !this.disposed)
+        throw new Error(`The temp shell identity is unverified: ${name}.`);
+      this.actionSucceeded("temp shell");
+    } catch (e) {
+      this.actionFailed("temp shell", e);
+    }
   }
   async shellHere() {
     const source = this.shells[this.active];
