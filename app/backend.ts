@@ -139,6 +139,10 @@ export function healthSample(value: unknown): HealthSample {
 }
 export type LauncherCategory = "auth" | "unreachable";
 /** A launcher failure with its cause. `message` keeps the text that callers show. */
+// A tick that comes this much later than one second after the last one means that the Mac slept.
+const SLEEP_GAP_MS = 15000;
+/** The launcher commands that change nothing, so that a call can run again after a sleep. */
+const READ_COMMANDS = new Set(["--snapshot", "health", "spend"]);
 export class LauncherError extends Error {
   constructor(
     message: string,
@@ -180,9 +184,20 @@ export class BackendClient {
     private runner?: Runner,
     private timeoutMs = 90000,
     private copyTimeoutMs = BackendClient.COPY_TIMEOUT_MS,
+    private now: () => number = Date.now,
   ) {}
   async call(args: string[]): Promise<string> {
     if (this.runner) return this.runner(args);
+    // A read that the Mac slept through waited on a connection that the sleep ended: read again.
+    return (await this.attempt(args)) ?? (await this.attempt(args, false))!;
+  }
+  /**
+   * Run the launcher once. The limit counts only the time that the Mac is awake: the timers of
+   * Bun run on a clock that also counts sleep, so a limit that started before a sleep would end
+   * at once after it. A gap of more than 15 seconds between the one-second ticks is a sleep.
+   * When `retry` holds and the command only reads, a sleep stops the call, and the result is null.
+   */
+  private async attempt(args: string[], retry = true): Promise<string | null> {
     const command = String(args[0]);
     let p: Bun.Subprocess<"ignore", "pipe", "pipe">;
     try {
@@ -212,17 +227,36 @@ export class BackendClient {
     }
     this.children.add(p);
     let timedOut = false;
+    let slept = false;
     const limit = command === "cp" ? this.copyTimeoutMs : this.timeoutMs;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      p.kill();
-    }, limit);
+    let awake = 0;
+    let last = this.now();
+    const timer = setInterval(() => {
+      const now = this.now();
+      const gap = now - last;
+      last = now;
+      if (gap > SLEEP_GAP_MS) {
+        if (retry && READ_COMMANDS.has(command)) {
+          slept = true;
+          p.kill();
+        }
+        return;
+      }
+      awake += gap;
+      if (awake >= limit) {
+        timedOut = true;
+        p.kill();
+      }
+    }, 1000);
     try {
-      const [out, err, code] = await Promise.all([
-        new Response(p.stdout).text(),
-        new Response(p.stderr).text(),
-        p.exited,
-      ]);
+      const output = new Response(p.stdout).text();
+      const errors = new Response(p.stderr).text();
+      const code = await p.exited;
+      // A stopped launcher can leave a child, such as the AWS CLI, that holds the pipes open.
+      if (slept) return null;
+      const [out, err] = timedOut
+        ? ["", await Promise.race([errors, Bun.sleep(200).then(() => "")])]
+        : await Promise.all([output, errors]);
       if (out.length > 100000)
         throw new Error("The response exceeds the size limit.");
       if (timedOut)
@@ -250,7 +284,7 @@ export class BackendClient {
       }
       return out.trim();
     } finally {
-      clearTimeout(timer);
+      clearInterval(timer);
       this.children.delete(p);
     }
   }

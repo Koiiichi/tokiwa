@@ -351,3 +351,37 @@ test("a copy gets its own long time limit and its own message", async () => {
   // The default limit of a copy is one hour.
   expect(BackendClient.COPY_TIMEOUT_MS).toBe(3600000);
 });
+
+/** A clock that jumps forward once, at its second read during a call: the Mac slept then. */
+function sleepingClock(ms: number) {
+  let reads = 0;
+  let offset = 0;
+  return () => {
+    if (++reads === 2) offset = ms;
+    return Date.now() + offset;
+  };
+}
+test("a read that the Mac slept through starts again once, without an error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tokiwa-slept-"));
+  const count = join(dir, "count");
+  // The first call hangs, as a call on a connection that died during sleep does; the second answers.
+  const path = stub(
+    `n=$(cat ${count} 2>/dev/null || echo 0); echo $((n+1)) > ${count}\nif [ "$n" = 0 ]; then sleep 30; fi\necho '{"sessions":[]}'`,
+  );
+  const backend = new BackendClient(path, undefined, 4000, 4000, sleepingClock(60000));
+  const started = Date.now();
+  expect(await backend.call(["--snapshot"])).toBe('{"sessions":[]}');
+  expect(Date.now() - started).toBeLessThan(3500);
+  expect(await Bun.file(count).text()).toBe("2\n");
+});
+test("a command that changes something is not started again after a sleep, and the sleep does not count", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tokiwa-slept-"));
+  const count = join(dir, "count");
+  const path = stub(
+    `n=$(cat ${count} 2>/dev/null || echo 0); echo $((n+1)) > ${count}\nsleep 1.5\necho done`,
+  );
+  // A 60-second sleep inside a 2.5-second limit: only the awake time counts, and the call is not repeated.
+  const backend = new BackendClient(path, undefined, 2500, 2500, sleepingClock(60000));
+  expect(await backend.call(["create", "x"])).toBe("done");
+  expect(await Bun.file(count).text()).toBe("1\n");
+});
