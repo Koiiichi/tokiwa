@@ -502,6 +502,10 @@ export class App {
   /** The order of the top-level projects, saved in `orderFile`. */
   projectOrder: string[] = [];
   orderFile?: string;
+  /** The projects whose sessions the list hides: a click on a title closes or opens it. Kept with the order. */
+  collapsed = new Set<string>();
+  /** The title that a click last closed or opened, so that a double click (a rename) can undo it. */
+  titleToggled = { path: "", at: 0 };
   /** A project title being dragged, so that a gap between projects can show where it lands. */
   dragging?: string;
   /** The last press on a session row, to tell a double click. */
@@ -581,6 +585,10 @@ export class App {
       if (Array.isArray(saved?.order))
         this.projectOrder = saved.order.filter(
           (p: unknown) => typeof p === "string",
+        );
+      if (Array.isArray(saved?.collapsed))
+        this.collapsed = new Set(
+          saved.collapsed.filter((p: unknown) => typeof p === "string"),
         );
     } catch {
       // No saved order yet, or an unreadable one: projects sort by name.
@@ -3081,7 +3089,7 @@ export class App {
   keepCreated(rows: SessionRef[], started: number) {
     for (const [identity, at] of this.ended)
       // A read that started after the end speaks for the host, also when the session is still there.
-      if (started > at) this.ended.delete(identity);
+      if (started >= at) this.ended.delete(identity);
     const kept = rows.filter((r) => !this.ended.has(r.identity));
     for (const [name, made] of this.created) {
       if (started > made.at || rows.some((r) => r.name === name))
@@ -4332,7 +4340,16 @@ export class App {
           e.kind === "project" ? { ...e, title: TEMP_GROUP } : e,
         ),
       );
-    return tree;
+    // A closed project keeps its title; its sessions and the projects inside it leave the list.
+    let closed: number | undefined;
+    return tree.filter((e) => {
+      if (closed !== undefined) {
+        if (e.kind === "project" ? e.depth > closed : e.depth >= closed) return false;
+        closed = undefined;
+      }
+      if (e.kind === "project" && e.path && this.collapsed.has(e.path)) closed = e.depth;
+      return true;
+    });
   }
   /** The smallest free `temp-N` among the Mac views and the host sessions, temp or not. */
   nextTempName() {
@@ -4781,6 +4798,7 @@ export class App {
    */
   drawProjectTitle(entry: TreeProject, g: number) {
     const local = entry.path === "" && !this.remoteSessions.length;
+    const closed = !!entry.path && this.collapsed.has(entry.path);
     const box = this.box(this.sessionScroll, `group-${g}`, {
       height: 1,
       flexDirection: "row",
@@ -4798,6 +4816,9 @@ export class App {
         this.lastTitlePress = { path: twice ? "" : entry.path, at: now };
         if (twice && entry.path && !local) {
           this.dropped = true;
+          // The first click of a double click closed or opened the project: a rename leaves it as it was.
+          if (this.titleToggled.path === entry.path && now - this.titleToggled.at < 400)
+            this.toggleProject(entry.path);
           this.askOperation({ operation: "rename-project", path: entry.path });
         }
       },
@@ -4806,9 +4827,16 @@ export class App {
       },
       onMouseUp: (event: MouseEvent) => {
         event.stopPropagation();
+        // A release that ends no drag and no rename is a click: it closes or opens the project.
+        const click = !this.dragging && !this.dropped && !!entry.path;
         setTimeout(() => {
           this.dragging = undefined;
-          if (!this.dropped && !this.disposed) this.focusSessions();
+          if (this.dropped || this.disposed) return;
+          if (click) {
+            this.toggleProject(entry.path);
+            this.titleToggled = { path: entry.path, at: Date.now() };
+          }
+          this.focusSessions();
         }, 0);
       },
       onMouseDrop: (event: MouseEvent) => this.dropOn(entry.path, event),
@@ -4822,7 +4850,9 @@ export class App {
       selectable: false,
       content: styled([
         { text: "  ".repeat(entry.depth), tone: "value" },
+        ...(closed ? [{ text: "▸ ", tone: "dim" as const }] : []),
         { text: entry.title, tone: "title" },
+        ...(closed ? this.closedSummary(entry.path) : []),
         // Only a top-level title: the project's rows hold values from an old snapshot.
         ...(entry.depth === 0 &&
         this.snapshotProjects.has(entry.path) &&
@@ -4852,6 +4882,8 @@ export class App {
           event.stopPropagation();
           run();
         },
+        // The release belongs to the control too: it must not close or open the project.
+        onMouseUp: (event: MouseEvent) => event.stopPropagation(),
       });
     const add = control("new", "+", () =>
       this.askOperation({
@@ -4927,22 +4959,42 @@ export class App {
     const at = before === null ? -1 : order.indexOf(before);
     order.splice(at < 0 ? order.length : at, 0, path);
     this.projectOrder = order;
-    if (this.orderFile)
-      try {
-        mkdirSync(dirname(this.orderFile), { recursive: true, mode: 0o700 });
-        writeFileSync(
-          this.orderFile,
-          JSON.stringify({ order }, null, 1) + "\n",
-          {
-            mode: 0o600,
-          },
-        );
-      } catch (e) {
-        this.notify(
-          `the order was not saved: ${String(e).replace(/^Error: /, "")}`,
-          true,
-        );
-      }
+    this.saveListState();
+    this.drawSessions();
+  }
+  /** Save the order of the top-level projects and the closed projects, on this Mac. */
+  saveListState() {
+    if (!this.orderFile) return;
+    try {
+      mkdirSync(dirname(this.orderFile), { recursive: true, mode: 0o700 });
+      writeFileSync(
+        this.orderFile,
+        JSON.stringify({ order: this.projectOrder, collapsed: [...this.collapsed] }, null, 1) + "\n",
+        { mode: 0o600 },
+      );
+    } catch (e) {
+      this.notify(`the list was not saved: ${String(e).replace(/^Error: /, "")}`, true);
+    }
+  }
+  /** The count of a closed project's sessions, and how many of them need you, for its title. */
+  closedSummary(path: string): { text: string; tone: Tone }[] {
+    const rows = this.remoteRows().filter(
+      (r) =>
+        (r.project === path || r.project.startsWith(path + "/")) &&
+        !isTempRow(r) &&
+        (r.shell || !r.ref || !isBackground(r.ref)),
+    );
+    const needs = rows.filter((r) => this.rowStatus(r).state === "needs-you").length;
+    return [
+      { text: `  ${rows.length}`, tone: "dim" },
+      ...(needs ? [{ text: ` · ◈ ${needs} need${needs === 1 ? "s" : ""} you`, tone: "warning" as Tone }] : []),
+    ];
+  }
+  /** Close a project in the list, or open it again. */
+  toggleProject(path: string) {
+    if (this.collapsed.has(path)) this.collapsed.delete(path);
+    else this.collapsed.add(path);
+    this.saveListState();
     this.drawSessions();
   }
   /** The sessions of a project and of the projects inside it. */

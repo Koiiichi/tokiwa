@@ -2,9 +2,12 @@ import { expect, test } from "bun:test";
 import { createTestRenderer } from "@opentui/core/testing";
 import { App } from "./app";
 import { BackendClient } from "./backend";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** A fake launcher: a snapshot with nested projects and a child shell, and every call recorded. */
-async function projects(options: { probe?: () => Promise<number> } = {}) {
+async function projects(options: { probe?: () => Promise<number>; orderFile?: string } = {}) {
   const s = (name: string, project: string, id: number, parent = "") => ({
     name,
     project,
@@ -277,6 +280,9 @@ test("a project title dropped between projects reorders them; a double click ren
     await p.t.mockMouse.click(title.x + 1, title.y);
     expect(p.app.confirm?.operation).toBe("rename-project");
     expect(p.app.search!.value).toBe("studio");
+    // The double click leaves the project open.
+    await Bun.sleep(20);
+    expect(p.app.collapsed.has("studio")).toBe(false);
     p.app.search!.value = "";
     await p.type("studio2");
     expect(p.launched().at(-1)).toEqual(["move-project", "studio", "studio2"]);
@@ -380,5 +386,52 @@ test("the connection probe keeps its interval after the startup glyph settles", 
   } finally {
     clearInterval(p.app.probeTimer);
     await p.t.dispose();
+  }
+});
+
+test("a click on a project title collapses its sessions and subprojects, and a second click opens them", async () => {
+  const orderFile = join(mkdtempSync(join(tmpdir(), "tokiwa-order-")), "order.json");
+  const p = await projects({ orderFile });
+  try {
+    const studio = p.at("studio");
+    await p.t.mockMouse.click(studio.x + 1, studio.y);
+    await Bun.sleep(30);
+    await p.t.renderOnce();
+    const names = () => p.app.sessionRows().map((r) => r.name);
+    expect(names()).not.toContain("claude-a");
+    expect(names()).not.toContain("shell-1");
+    expect(names()).toContain("notes");
+    // The title says that it is closed and how many sessions it holds.
+    const title = p.lines().find((l) => l.includes("studio"))!;
+    expect(title).toMatch(/▸ studio +2\b/);
+    // The state outlives a restart on this Mac.
+    expect(JSON.parse(readFileSync(orderFile, "utf8")).collapsed).toEqual(["studio"]);
+    const again = await projects({ orderFile });
+    try {
+      expect(again.app.sessionRows().map((r) => r.name)).not.toContain("claude-a");
+    } finally {
+      again.t.renderer.destroy();
+    }
+    await Bun.sleep(450);
+    await p.t.mockMouse.click(p.at("studio").x + 3, p.at("studio").y);
+    await Bun.sleep(30);
+    expect(names()).toContain("claude-a");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("a closed project still shows the sessions that need you", async () => {
+  const p = await projects({ orderFile: join(mkdtempSync(join(tmpdir(), "tokiwa-order-")), "order.json") });
+  try {
+    p.app.collapsed.add("inbox");
+    const notes = p.app.remoteSessions.find((r) => r.name === "notes")!;
+    notes.attention = 1;
+    p.app.drawSessions();
+    await p.t.renderOnce();
+    const title = p.lines().find((l) => l.includes("inbox"))!;
+    expect(title).toMatch(/▸ inbox +1 · ◈ 1 needs you/);
+  } finally {
+    p.t.renderer.destroy();
   }
 });
