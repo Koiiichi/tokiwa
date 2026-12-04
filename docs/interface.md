@@ -121,7 +121,7 @@ The session list is a tree of projects. The app reads the session snapshot throu
 | Entry | Form |
 | --- | --- |
 | Project title | Bold. A nested project indents two cells for each level of its name path. A directory label shows its last two path parts. A click closes the project or opens it again; a double click renames it. |
-| Closed project | `▸`, the title, the count of its sessions, and, in amber, how many of them need you, for example `▸ pob  3 · ◈ 3 need you`. Its sessions and the projects inside it leave the list. The closed projects are kept on this Mac with the project order. |
+| Closed project | `▸`, the title, the count of its sessions, and, in amber, how many of them need you, for example `▸ pob  3 · ◈ 3 need you`. Its sessions and the projects inside it leave the list; the search still finds them, and opening one opens its project. A renamed or moved project stays closed. The closed projects are kept on this Mac with the project order. |
 | Session row | A two-cell bar column, the indent, the status glyph, the name, the count of other clients, then a dim word for a state that needs an action. |
 | Child session | A session opened with **Shell here**. It follows its source with `└` and indents two more cells. |
 | Local shells | At the end, under the `name` of [`projects.json`](../app/projects.json). |

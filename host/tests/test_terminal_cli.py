@@ -599,6 +599,32 @@ esac
         self.assertEqual(code, 255)
         self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
 
+    def test_a_check_dated_in_the_future_is_made_again(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        check = self.home / '.cache/tokiwa/checked'
+        at, key = check.read_text().split(' ', 1)
+        check.write_text(f'{int(at) + 3600} {key}')
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_an_image_paste_always_checks_the_host(self):
+        # A paste writes to S3 before the host refuses, so it never reuses a check.
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        image = self.paste_setup()
+        self.assertEqual(self.run_cli('paste-image', 'lead', '1:$2:3', str(image)).returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_a_check_that_cannot_be_removed_does_not_hide_the_failure(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        folder = self.home / '.cache/tokiwa'
+        folder.chmod(0o500)
+        try:
+            result = self.run_cli('state', 'lead', 'bad;id')
+        finally:
+            folder.chmod(0o700)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('identity', result.stderr)
+
     def test_a_stopped_host_is_never_remembered(self):
         self.env['TEST_STATE'] = 'stopped'
         self.assertNotEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)

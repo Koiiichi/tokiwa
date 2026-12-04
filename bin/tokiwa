@@ -158,7 +158,9 @@ EOF
 # A passed check of the AWS sign-in and the host state counts for 60 seconds (see below). Any failure
 # forgets it, so that the next call checks again.
 check_file=${XDG_CACHE_HOME:-$HOME/.cache}/tokiwa/checked
-fail() { rm -f "$check_file"; printf 'Tokiwa: %s\n' "$*" >&2; exit 1; }
+# The removal is best effort: a folder that refuses it must not hide the failure or skip the cleanup.
+forget_check() { rm -f "$check_file" 2>/dev/null || true; }
+fail() { forget_check; printf 'Tokiwa: %s\n' "$*" >&2; exit 1; }
 # The same rules as the host, for the message in $input_file. They run here first, so that a refused
 # message makes no AWS call.
 check_message_text() {
@@ -544,7 +546,7 @@ aws_access_category() {
 }
 # fail, then name the category on the last line of stderr when the caller asked for it.
 fail_access() {
- rm -f "$check_file"
+ forget_check
  printf 'Tokiwa: %s\n' "$2" >&2
  [[ ${TOKIWA_ERROR_CATEGORY:-0} != 1 ]] || printf 'tokiwa-error: %s\n' "$1" >&2
  exit 1
@@ -556,8 +558,11 @@ fail_access() {
 # read drops a trailing space, so an absent account is written as a dash.
 check_key="$profile $region $instance ${account:--}"
 checked=0
-if [[ $mode != spend && -f $check_file ]] && read -r check_at check_rest < "$check_file" \
-   && [[ $check_at =~ ^[0-9]+$ && $check_rest == "$check_key" ]] && (( $(date +%s) - check_at < 60 )); then
+# spend reads the instance itself. An image paste and a copy write to S3 before the host can refuse, so
+# they check that the host runs first. A stamp from the future (a clock that stepped back) counts for nothing.
+if [[ $mode != spend && $mode != paste-image && $mode != cp && -f $check_file ]] \
+   && read -r check_at check_rest < "$check_file" && [[ $check_at =~ ^[0-9]+$ && $check_rest == "$check_key" ]] \
+   && check_age=$(( $(date +%s) - check_at )) && (( check_age >= 0 && check_age < 60 )); then
  checked=1
 fi
 if (( checked )); then
@@ -1112,7 +1117,7 @@ stty -onlcr 2>/dev/null || true
 session_status=0
 aws --profile "$profile" --region "$region" ssm start-session --target "$instance" --document-name AWS-StartInteractiveCommand --parameters "$parameters" || session_status=$?
 # A failed connection can be an expired sign-in that the remembered check skipped: the next call checks again.
-(( session_status == 0 )) || rm -f "$check_file"
+(( session_status == 0 )) || forget_check
 stty "$local_tty" 2>/dev/null || true
 printf '\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1004l\033[?2004l\033[?1l\033>\033[>4m\033[<u\033[?25h'
 # After a clean detach, tmux has already left the alternate screen. Leave it here only after a failure.

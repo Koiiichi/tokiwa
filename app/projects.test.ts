@@ -491,3 +491,32 @@ test("closing every project keeps their titles, so that a click can open them ag
     p.t.renderer.destroy();
   }
 });
+
+test("search finds a session of a closed project, and opening it opens the project", async () => {
+  const p = await projects({ orderFile: join(mkdtempSync(join(tmpdir(), "tokiwa-order-")), "order.json") });
+  try {
+    p.app.collapsed.add("studio");
+    p.app.drawSessions();
+    const found = p.app.searchItems().sessions.find((s) => s.label === "claude-a");
+    expect(found).toBeDefined();
+    found!.run();
+    expect(p.app.collapsed.has("studio")).toBe(false);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("a renamed closed project stays closed under its new name", async () => {
+  const p = await projects({ orderFile: join(mkdtempSync(join(tmpdir(), "tokiwa-order-")), "order.json") });
+  try {
+    p.app.collapsed.add("studio");
+    p.app.collapsed.add("studio/api");
+    p.app.askOperation({ operation: "rename-project", path: "studio" });
+    p.app.search!.value = "";
+    await p.type("workshop");
+    expect(p.launched().at(-1)).toEqual(["move-project", "studio", "workshop"]);
+    expect([...p.app.collapsed].sort()).toEqual(["workshop", "workshop/api"]);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});

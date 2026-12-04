@@ -3073,6 +3073,7 @@ export class App {
           const to = parent ? `${parent}/${name}` : name;
           working(`Renaming to ${to}…`);
           await this.backend.moveProject(pending.path, to);
+          this.moveCollapsed(pending.path, to);
           const at = this.projectOrder.indexOf(pending.path);
           if (at >= 0) this.placeProject(to, this.projectOrder[at + 1] ?? null);
           break;
@@ -4300,7 +4301,21 @@ export class App {
    * views (see `projectTree`), then the local shells. A background session has a row only while
    * a view of it is open, so that the list shows what the pane shows.
    */
+  /** The tree of the list, without the rows of the closed projects: the sidebar draws this one. */
   sessionTree(): TreeEntry<SessionRow>[] {
+    // A closed project keeps its title; its sessions and the projects inside it leave the list.
+    let closed: number | undefined;
+    return this.fullTree().filter((e) => {
+      if (closed !== undefined) {
+        if (e.kind === "project" ? e.depth > closed : e.depth >= closed) return false;
+        closed = undefined;
+      }
+      if (e.kind === "project" && e.path && this.collapsed.has(e.path)) closed = e.depth;
+      return true;
+    });
+  }
+  /** The whole tree, also the rows of closed projects: search and the stale marks read it. */
+  fullTree(): TreeEntry<SessionRow>[] {
     const named = (s: Shell) => s.remote?.name ?? s.remoteName;
     const shown = this.remoteRows().filter(
       (r) => r.shell || !r.ref || !isBackground(r.ref),
@@ -4357,16 +4372,7 @@ export class App {
           e.kind === "project" ? { ...e, title: TEMP_GROUP } : e,
         ),
       );
-    // A closed project keeps its title; its sessions and the projects inside it leave the list.
-    let closed: number | undefined;
-    return tree.filter((e) => {
-      if (closed !== undefined) {
-        if (e.kind === "project" ? e.depth > closed : e.depth >= closed) return false;
-        closed = undefined;
-      }
-      if (e.kind === "project" && e.path && this.collapsed.has(e.path)) closed = e.depth;
-      return true;
-    });
+    return tree;
   }
   /** The smallest free `temp-N` among the Mac views and the host sessions, temp or not. */
   nextTempName() {
@@ -4590,7 +4596,8 @@ export class App {
     // A title is old only when its own rows come from the session snapshot.
     this.snapshotProjects.clear();
     let owner = "";
-    for (const entry of tree) {
+    // The rows of a closed project still make its title stale.
+    for (const entry of this.fullTree()) {
       if (entry.kind === "project") {
         if (entry.depth === 0) owner = entry.path;
       } else if (entry.item.freshness) this.snapshotProjects.add(owner);
@@ -4966,6 +4973,7 @@ export class App {
       if (!path.startsWith("/") && path.includes("/")) {
         const top = path.split("/").at(-1)!;
         await this.backend.moveProject(path, top);
+        this.moveCollapsed(path, top);
         path = top;
       }
       this.placeProject(path, before);
@@ -5013,6 +5021,23 @@ export class App {
       { text: `  ${rows.length}`, tone: "dim" },
       ...(needs ? [{ text: ` · ◈ ${needs} need${needs === 1 ? "s" : ""} you`, tone: "warning" as Tone }] : []),
     ];
+  }
+  /** Open each closed project that holds this row, so that the row shows in the list. */
+  openProjectOf(row: SessionRow) {
+    const before = this.collapsed.size;
+    for (const path of [...this.collapsed])
+      if (row.project === path || row.project.startsWith(path + "/")) this.collapsed.delete(path);
+    if (this.collapsed.size !== before) this.saveListState();
+  }
+  /** A project that moved keeps its closed state, and so do the closed projects inside it. */
+  moveCollapsed(from: string, to: string) {
+    const moved = [...this.collapsed].filter((p) => p === from || p.startsWith(from + "/"));
+    if (!moved.length) return;
+    for (const path of moved) {
+      this.collapsed.delete(path);
+      this.collapsed.add(to + path.slice(from.length));
+    }
+    this.saveListState();
   }
   /** Close a project in the list, or open it again. */
   toggleProject(path: string) {
@@ -5076,6 +5101,7 @@ export class App {
         )
           return;
         await this.backend.moveProject(item.path, to);
+        this.moveCollapsed(item.path, to);
         this.notify(`moved ${item.title} to ${to}`);
         // On Workspace, the project also goes first.
         if (!target) this.placeProject(to, this.firstProject());
@@ -5345,7 +5371,8 @@ export class App {
   }
   /** List what the search can reach: the sessions and the actions that apply now. */
   searchItems(): { sessions: SearchItem[]; actions: SearchItem[] } {
-    const rows = this.sessionRows();
+    // Search finds the sessions of closed projects too; opening one opens its project.
+    const rows = this.fullTree().flatMap((e) => (e.kind === "session" ? [e.item] : []));
     const hidden = this.backgroundRows().filter(
       (row) => !rows.some((r) => r.name === row.name),
     );
@@ -5353,7 +5380,10 @@ export class App {
       label: row.name,
       detail: row.title,
       category: "Sessions",
-      run: () => this.openRow(row, "keyboard"),
+      run: () => {
+        this.openProjectOf(row);
+        this.openRow(row, "keyboard");
+      },
     }));
     const actions = this.actions
       .filter((a) => !a.available || a.available())
