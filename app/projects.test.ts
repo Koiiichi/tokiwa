@@ -435,3 +435,41 @@ test("a closed project still shows the sessions that need you", async () => {
     p.t.renderer.destroy();
   }
 });
+
+test("a project dropped on the blank line above the first project goes first", async () => {
+  const p = await projects({ orderFile: join(mkdtempSync(join(tmpdir(), "tokiwa-order-")), "order.json") });
+  try {
+    const top = () =>
+      p.app
+        .sessionTree()
+        .filter((e) => e.kind === "project" && e.depth === 0 && e.path)
+        .map((e) => (e.kind === "project" ? e.path : ""));
+    expect(top()).toEqual(["archive", "inbox", "studio"]);
+    const studio = p.at("studio");
+    const archive = p.at("archive");
+    await p.t.mockMouse.drag(studio.x + 1, studio.y, 2, archive.y - 1);
+    for (let i = 0; i < 50 && top()[0] !== "studio"; i++) await Bun.sleep(10);
+    expect(top()).toEqual(["studio", "archive", "inbox"]);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("a session dropped on a row of another project moves into that project", async () => {
+  const p = await projects();
+  try {
+    const notes = p.at("notes");
+    const claude = p.at("claude-a");
+    await p.t.mockMouse.drag(notes.x + 1, notes.y, claude.x + 1, claude.y);
+    for (let i = 0; i < 50 && !p.launched().some((c) => c[0] === "project"); i++) await Bun.sleep(10);
+    expect(p.launched().find((c) => c[0] === "project")).toEqual(["project", "notes", "studio/api"]);
+    // A drop on a row of its own project changes nothing.
+    const before = p.launched().length;
+    const shell = p.at("shell-1");
+    await p.t.mockMouse.drag(p.at("claude-a").x + 1, p.at("claude-a").y, shell.x + 1, shell.y);
+    await Bun.sleep(40);
+    expect(p.launched().slice(before).filter((c) => c[0] === "project")).toEqual([]);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});

@@ -143,6 +143,8 @@ The launcher is one Bash script, installed on the Mac at `~/.local/bin/tokiwa`. 
 2. Compares the account with `account=`, when it is set.
 3. Reads the instance state. A host that is not `running` stops the command with `The host is <state>. No restart was requested.`
 
+The three steps cost about two seconds of AWS CLI starts. When they passed less than 60 seconds ago for the same profile, region, instance and account, the launcher skips them; it keeps the time in `~/.cache/tokiwa/checked`, and any failed call removes it. `spend` always checks.
+
 The launcher also refuses every command except `--help` from the time in `end=`, when it is set. `tokiwa` without a command runs the installed app at `~/.local/lib/tokiwa/opentui/run`, in an interactive terminal only.
 
 `BackendClient` sets `TOKIWA_DASHBOARD=1` for every launcher call. With it, the launcher prints no progress lines and never starts a sign-in. An attach from the app does not set it, so the progress lines (`Tokiwa · checking AWS access…`) show in the view before tmux draws.
@@ -171,7 +173,8 @@ The app keeps a small amount of state on the Mac.
 
 | File | Content |
 | --- | --- |
-| `~/.local/state/tokiwa/project-order.json` (`TOKIWA_ORDER_FILE`) | The display order of top-level projects |
+| `~/.local/state/tokiwa/project-order.json` (`TOKIWA_ORDER_FILE`) | The display order of top-level projects, and the closed projects |
+| `~/.cache/tokiwa/checked` | The launcher's last passed access check, for 60 seconds |
 | `~/.local/state/tokiwa/captures/` (`TOKIWA_CAPTURE_DIR`) | Screens saved with **Save screen** |
 | `$TOKIWA_RECORD_DIR` | Raw transport output, only when the variable is set; see [Transport](transport.md#limits-and-failures) |
 

@@ -806,7 +806,8 @@ export class App {
       border: ["right"],
       borderColor: theme.line,
       paddingRight: 1,
-      paddingTop: 1,
+      // The first row of the list is a blank line that takes a dropped project as the first one.
+      paddingTop: 0,
       // A click in the sidebar outside a session row gives the keyboard to the list. The
       // terminal keeps running. A row stops the click, so it attaches its session instead.
       onMouseDown: () => this.focusSessions(),
@@ -4497,6 +4498,8 @@ export class App {
         ...opts,
         content: styled(spans),
       });
+    // The blank line at the top of the list: a project dropped on it goes first.
+    this.drawGap("group-gap-top", this.firstProject(), inner);
     // A failed read of the sessions alone shows as a line at the top of the list.
     const failed = this.viewFailure("sessions");
     if (failed) {
@@ -4656,6 +4659,10 @@ export class App {
               this.dropped = true;
               this.askOperation({ operation: "rename-session", ref: row.ref });
             }
+          },
+          // A session dropped on a row moves into the project of that row.
+          onMouseDrop: (event: MouseEvent) => {
+            if (row.ref && !isTempRow(row)) void this.dropOn(row.ref.project, event, true);
           },
           onMouseUp: (event: MouseEvent) => {
             // A release attaches the session, unless it ended a drag on a project.
@@ -5018,13 +5025,15 @@ export class App {
   /**
    * Move what was dropped on a project: a session into the project, or a project inside it. A
    * drop on the Workspace title (`target` empty) makes a project top-level. Only labels change.
+   * With `sessionsOnly`, the drop is on a session row, and only a session moves.
    */
-  async dropOn(target: string, event: MouseEvent) {
+  async dropOn(target: string, event: MouseEvent, sessionsOnly = false) {
     let source: any = event.source;
     let item = undefined;
     while (source && !(item = this.dragItems.get(source)))
       source = source.parent;
-    if (!item) return;
+    // A row takes only a session: a project dropped on a row would nest by accident.
+    if (!item || (sessionsOnly && item.kind !== "session")) return;
     this.dropped = true;
     event.stopPropagation();
     const last =

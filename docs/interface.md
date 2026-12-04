@@ -120,14 +120,15 @@ The session list is a tree of projects. The app reads the session snapshot throu
 
 | Entry | Form |
 | --- | --- |
-| Project title | Bold. A nested project indents two cells for each level of its name path. A directory label shows its last two path parts. |
+| Project title | Bold. A nested project indents two cells for each level of its name path. A directory label shows its last two path parts. A click closes the project or opens it again; a double click renames it. |
+| Closed project | `▸`, the title, the count of its sessions, and, in amber, how many of them need you, for example `▸ pob  3 · ◈ 3 need you`. Its sessions and the projects inside it leave the list. The closed projects are kept on this Mac with the project order. |
 | Session row | A two-cell bar column, the indent, the status glyph, the name, the count of other clients, then a dim word for a state that needs an action. |
 | Child session | A session opened with **Shell here**. It follows its source with `└` and indents two more cells. |
 | Local shells | At the end, under the `name` of [`projects.json`](../app/projects.json). |
 | Temp shells | After the local shells, under `temp`: the [temp shells](#temp-shells) of this computer and of the host, with `local` or `host` after the name. |
 | `+ new project` | After the last project. A click asks for the name of a new project. |
 
-Top-level projects follow the order that you set by drag, then sort by name. A blank line separates top-level projects. Inside a project, sessions sort by name, and subprojects follow the sessions.
+Top-level projects follow the order that you set by drag, then sort by name. A blank line separates top-level projects, and a blank line above the first one takes a dragged project as the first. A session dropped on a project title, or on any session row of a project, moves into that project. Inside a project, sessions sort by name, and subprojects follow the sessions.
 
 | Mark | Meaning |
 | --- | --- |
@@ -397,7 +398,7 @@ A host temp session that the app did not end, for example after a crash, still l
 | Without child shells | `end NAME?  enter ends · esc keeps` |
 | With child shells | `end NAME and N shells?  enter ends all · s keeps the shells · esc keeps` |
 
-Each answer is also a control. Any other key withdraws the question and goes on to where you typed it, for example the terminal. A click on a terminal or in the list also withdraws it. While the session ends, the row says `ending NAME…`, and a second enter does nothing. The footer then says `ended NAME`, with the number of shells that ended.
+Each answer is also a control. Any other key withdraws the question and goes on to where you typed it, for example the terminal. A click on a terminal or in the list also withdraws it. While the session ends, the row says `ending NAME…`, and a second enter does nothing. The session and the shells that end with it end at the same time. When the end returns, the row leaves the list at once; a session read that started before the end does not bring it back. The footer then says `ended NAME`, with the number of shells that ended.
 
 The app ends a session through the launcher with its identity, so an old row cannot end a new session of the same name. The child shells are the sessions opened from it with **Shell here**. The effects on the host are in [Sessions and projects](sessions-and-projects.md).
 
