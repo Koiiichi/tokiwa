@@ -478,6 +478,11 @@ export class App {
   starting = new Map<string, string>();
   /** Sessions that this app created, and when: a read that began earlier cannot list them. */
   created = new Map<string, { ref: SessionRef; at: number }>();
+  /**
+   * The sessions that this app ended, by identity, with the time of the end. A snapshot read that
+   * started before the end can still list one; it stays out of the list until a later read.
+   */
+  ended = new Map<string, number>();
   /** The key presses so far: a new session opens in the pane only when none came meanwhile. */
   inputs = 0;
   /** A project that waits for the answer to "end it?". */
@@ -2623,16 +2628,25 @@ export class App {
     if (this.palette) this.drawActions();
   }
   /** End the asked session, and its shells unless `keepShells`. Folders and history stay. */
+  /** Take sessions that ended out of the list now, without waiting for the next snapshot. */
+  forgetEnded(refs: SessionRef[]) {
+    const at = this.now();
+    for (const ref of refs) this.ended.set(ref.identity, at);
+    this.remoteSessions = this.remoteSessions.filter((r) => !this.ended.has(r.identity));
+    this.drawSessions();
+  }
   async endSession(keepShells: boolean) {
     const pending = this.ending;
     if (!pending || pending.busy) return;
     pending.busy = `ending ${pending.ref.name}…`;
     this.redrawEnding();
     try {
-      await this.backend.end(pending.ref, pending.ref.name);
-      if (!keepShells)
-        for (const child of pending.children)
-          await this.backend.end(child, child.name);
+      const refs = [pending.ref, ...(keepShells ? [] : pending.children)];
+      // Each end is its own launcher call: they run at the same time.
+      const results = await Promise.allSettled(refs.map((ref) => this.backend.end(ref, ref.name)));
+      this.forgetEnded(refs.filter((_, i) => results[i].status === "fulfilled"));
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw (failed as PromiseRejectedResult).reason;
       this.record("remote-operation", { operation: "end", keepShells });
       this.notify(
         `ended ${pending.ref.name}${!keepShells && pending.children.length ? ` and ${pending.children.length} shell${pending.children.length === 1 ? "" : "s"}` : ""}`,
@@ -2837,9 +2851,15 @@ export class App {
     pending.busy = `ending ${pending.refs.length} session${pending.refs.length === 1 ? "" : "s"}…`;
     this.redrawEnding();
     try {
-      for (const ref of pending.refs) await this.backend.end(ref, ref.name);
-      if (!pending.path.startsWith("/"))
+      const results = await Promise.allSettled(pending.refs.map((ref) => this.backend.end(ref, ref.name)));
+      this.forgetEnded(pending.refs.filter((_, i) => results[i].status === "fulfilled"));
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw (failed as PromiseRejectedResult).reason;
+      if (!pending.path.startsWith("/")) {
         await this.backend.forgetProject(pending.path);
+        delete this.backend.projects[pending.path];
+        this.drawSessions();
+      }
       this.record("remote-operation", { operation: "end-project" });
       this.notify(`ended ${projectTitle(pending.path)}`);
     } catch (e) {
@@ -3059,7 +3079,10 @@ export class App {
    * that began later, or that lists the session, ends the hold.
    */
   keepCreated(rows: SessionRef[], started: number) {
-    const kept = [...rows];
+    for (const [identity, at] of this.ended)
+      // A read that started after the end speaks for the host, also when the session is still there.
+      if (started > at) this.ended.delete(identity);
+    const kept = rows.filter((r) => !this.ended.has(r.identity));
     for (const [name, made] of this.created) {
       if (started > made.at || rows.some((r) => r.name === name))
         this.created.delete(name);

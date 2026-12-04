@@ -39,7 +39,7 @@ test("reconnect is attach-only and rejects missing or replaced identities", asyn
   );
   expect(commands.every((a) => a[0] === "--snapshot")).toBe(true);
 });
-test("termination requires the exact name and a fresh matching identity", async () => {
+test("termination requires the exact name and sends one call, in which the host checks the identity", async () => {
   const commands: string[][] = [];
   const b = new BackendClient("/launcher", async (a) => {
     commands.push(a);
@@ -50,7 +50,17 @@ test("termination requires the exact name and a fresh matching identity", async 
   await expect(b.end(ref, "other")).rejects.toThrow();
   expect(commands).toEqual([]);
   await b.end(ref, ref.name);
-  expect(commands.at(-1)).toEqual(["--end-confirmed", ref.name, ref.identity]);
+  // A snapshot read first would add a whole Run Command round trip; the host refuses a replaced identity itself.
+  expect(commands).toEqual([["--end-confirmed", ref.name, ref.identity]]);
+});
+test("a temp shell without a source starts without a snapshot read", async () => {
+  const commands: string[][] = [];
+  const b = new BackendClient("/launcher", async (a) => {
+    commands.push(a);
+    return JSON.stringify({ sessions: [ref] });
+  });
+  expect(await b.tempCommand("temp-2")).toEqual(["/launcher", "temp", "temp-2"]);
+  expect(commands).toEqual([]);
 });
 test("the snapshot parser keeps the temp mark, and only a true one", async () => {
   const rows = [
@@ -68,7 +78,7 @@ test("the snapshot parser keeps the temp mark, and only a true one", async () =>
     ["plain", false],
   ]);
 });
-test("tempCommand starts a temp session and refuses a taken name", async () => {
+test("tempCommand starts a temp session; with a source it reads the snapshot and refuses a taken name", async () => {
   const b = new BackendClient("/launcher", async () =>
     JSON.stringify({ sessions: [{ ...ref, name: "temp-1" }] }),
   );
@@ -80,7 +90,8 @@ test("tempCommand starts a temp session and refuses a taken name", async () => {
     "--from",
     "temp-1",
   ]);
-  await expect(b.tempCommand("temp-1")).rejects.toThrow();
+  // Without a source the host refuses a taken name; with one, the snapshot read refuses it first.
+  await expect(b.tempCommand("temp-1", { ...ref, name: "temp-1" })).rejects.toThrow();
   // A source that the snapshot no longer holds with the same identity is refused.
   await expect(
     b.tempCommand("temp-2", { ...ref, name: "temp-1", identity: "9:$9:9" }),
