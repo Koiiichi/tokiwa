@@ -550,6 +550,45 @@ esac
     def calls(self):
         return (self.home / 'calls').read_text()
 
+    def checks(self):
+        calls = self.calls().splitlines()
+        return (sum('get-caller-identity' in c for c in calls),
+                sum('describe-instances' in c and 'InstanceType' not in c for c in calls))
+
+    def test_a_passed_access_check_counts_for_60_seconds(self):
+        for _ in range(2):
+            self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (1, 1))
+        check = self.home / '.cache/tokiwa/checked'
+        self.assertEqual(oct(check.stat().st_mode & 0o777), '0o600')
+
+    def test_an_access_check_older_than_60_seconds_is_made_again(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        check = self.home / '.cache/tokiwa/checked'
+        at, key = check.read_text().split(' ', 1)
+        check.write_text(f'{int(at) - 61} {key}')
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_a_failed_call_forgets_the_access_check(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertNotEqual(self.run_cli('state', 'lead', 'bad;id').returncode, 0)
+        self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_another_host_is_checked_again(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        config = self.home / '.config/tokiwa/host.env'
+        config.write_text(config.read_text().replace('i-0123456789abcdef0', 'i-0fedcba9876543210'))
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_a_stopped_host_is_never_remembered(self):
+        self.env['TEST_STATE'] = 'stopped'
+        self.assertNotEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
+
     def test_state_calls_the_helper_state_mode(self):
         result = self.run_cli('state', 'lead', '1:$2:3')
         self.assertEqual(result.returncode, 0, result.stderr)
