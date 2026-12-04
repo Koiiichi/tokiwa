@@ -133,7 +133,8 @@ esac
         # 2030-01-01T00:00:00Z is 1893456000.
         (config / 'host.env').write_text('# the test host\ninstance=i-0123456789abcdef0\nprofile=work\n'
                                          'region=us-east-1\naccount=123456789012\nend=2030-01-01T00:00:00Z\n')
-        self.env = dict(os.environ, HOME=str(self.home))
+        # The launcher's access check lives in the cache folder: keep it in the test home.
+        self.env = dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(self.home / '.cache'))
         self.env.pop('BROWSER', None)
         self.env.pop('TOKIWA_SIGN_IN_BROWSER', None)
 
@@ -583,6 +584,20 @@ esac
         config.write_text(config.read_text().replace('i-0123456789abcdef0', 'i-0fedcba9876543210'))
         self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
         self.assertEqual(self.checks(), (2, 2))
+
+    def test_an_access_check_without_account_counts_too(self):
+        config = self.home / '.config/tokiwa/host.env'
+        config.write_text(config.read_text().replace('account=123456789012\n', ''))
+        for _ in range(2):
+            self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (1, 1))
+
+    def test_a_failed_interactive_connection_forgets_the_access_check(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertTrue((self.home / '.cache/tokiwa/checked').exists())
+        code, _, _ = self.run_cli_in_terminal('attach', 'backend', session_exit=255)
+        self.assertEqual(code, 255)
+        self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
 
     def test_a_stopped_host_is_never_remembered(self):
         self.env['TEST_STATE'] = 'stopped'

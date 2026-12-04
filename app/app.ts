@@ -2641,8 +2641,17 @@ export class App {
   forgetEnded(refs: SessionRef[]) {
     const at = this.now();
     for (const ref of refs) this.ended.set(ref.identity, at);
+    // A session created moments before keeps no creation hold once it ended.
+    for (const [name, made] of this.created)
+      if (this.ended.has(made.ref.identity)) this.created.delete(name);
     this.remoteSessions = this.remoteSessions.filter((r) => !this.ended.has(r.identity));
     this.drawSessions();
+  }
+  /** End one session; it leaves the list when its end returns. */
+  async endAndForget(ref: SessionRef) {
+    const answer = await this.backend.end(ref, ref.name);
+    this.forgetEnded([ref]);
+    return answer;
   }
   async endSession(keepShells: boolean) {
     const pending = this.ending;
@@ -2651,9 +2660,9 @@ export class App {
     this.redrawEnding();
     try {
       const refs = [pending.ref, ...(keepShells ? [] : pending.children)];
-      // Each end is its own launcher call: they run at the same time.
-      const results = await Promise.allSettled(refs.map((ref) => this.backend.end(ref, ref.name)));
-      this.forgetEnded(refs.filter((_, i) => results[i].status === "fulfilled"));
+      // Each end is its own launcher call: they run at the same time, and each session leaves the list
+      // when its own end returns.
+      const results = await Promise.allSettled(refs.map((ref) => this.endAndForget(ref)));
       const failed = results.find((r) => r.status === "rejected");
       if (failed) throw (failed as PromiseRejectedResult).reason;
       this.record("remote-operation", { operation: "end", keepShells });
@@ -2860,8 +2869,7 @@ export class App {
     pending.busy = `ending ${pending.refs.length} session${pending.refs.length === 1 ? "" : "s"}…`;
     this.redrawEnding();
     try {
-      const results = await Promise.allSettled(pending.refs.map((ref) => this.backend.end(ref, ref.name)));
-      this.forgetEnded(pending.refs.filter((_, i) => results[i].status === "fulfilled"));
+      const results = await Promise.allSettled(pending.refs.map((ref) => this.endAndForget(ref)));
       const failed = results.find((r) => r.status === "rejected");
       if (failed) throw (failed as PromiseRejectedResult).reason;
       if (!pending.path.startsWith("/")) {
@@ -3090,7 +3098,10 @@ export class App {
   keepCreated(rows: SessionRef[], started: number) {
     for (const [identity, at] of this.ended)
       // A read that started after the end speaks for the host, also when the session is still there.
-      if (started >= at) this.ended.delete(identity);
+      // While a view of the ended session is still open (its transport closes a moment after the
+      // end), the identity stays, so that the view brings no row back.
+      if (started >= at && !this.shells.some((s) => s.remote?.identity === identity))
+        this.ended.delete(identity);
     const kept = rows.filter((r) => !this.ended.has(r.identity));
     for (const [name, made] of this.created) {
       if (started > made.at || rows.some((r) => r.name === name))
@@ -4257,7 +4268,12 @@ export class App {
       shell: this.shells.find((s) => named(s) === ref.name),
     }));
     for (const shell of this.shells)
-      if (named(shell) && !remote.some((r) => r.shell === shell))
+      if (
+        named(shell) &&
+        !remote.some((r) => r.shell === shell) &&
+        // An ended session's view can stay open a moment after the end; it brings no row back.
+        !(shell.remote && this.ended.has(shell.remote.identity))
+      )
         remote.push({
           name: shell.name,
           project: shell.remote?.project ?? shell.cwd,
@@ -4508,7 +4524,9 @@ export class App {
       );
       line("list-error-gap", [{ text: "", tone: "dim" }]);
     }
-    if (!rows.length) {
+    const tree = this.sessionTree();
+    // A list whose projects are all closed has no rows but keeps its titles, so a click can open them.
+    if (!rows.length && !tree.some((e) => e.kind === "project" && e.path)) {
       // The band or the line above names the cause. The list adds a key only when neither names
       // one: not when its own line says `u retry`, and not for a `setup` failure, which has no key.
       const key = this.signInExpired()
@@ -4543,7 +4561,6 @@ export class App {
       reason.forEach((span, i) => line(`list-status-${i}`, [span]));
       return;
     }
-    const tree = this.sessionTree();
     const focus = this.listHasFocus();
     // The cells before a session's glyph: two per project level, two more for a child.
     const indentOf = (e: TreeEntry<SessionRow>) =>

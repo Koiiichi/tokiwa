@@ -94,3 +94,53 @@ test("a session and its shells end at the same time, not one after another", asy
     p.t.renderer.destroy();
   }
 });
+
+test("an ended session with an open view does not come back through its view", async () => {
+  const p = await open([row("lead", 1), row("other", 2)]);
+  try {
+    const view = p.app.startShell("lead", true, "/tmp", ["/bin/sh", "-c", "exec cat"])!;
+    view.remote = p.app.remoteSessions.find((r) => r.name === "lead");
+    p.app.askEnd(view.remote!);
+    await p.app.endSession(false);
+    expect(p.names()).not.toContain("lead");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("an end that returns leaves the list before the slower ends return", async () => {
+  const p = await open([row("lead", 1), row("shell-a", 2, "$1")]);
+  let release = () => {};
+  // The end of shell-a waits for release; both go through the fake host, which then lists neither.
+  const end = p.app.backend.end.bind(p.app.backend);
+  p.app.backend.end = (ref, confirmation) =>
+    ref.name === "shell-a"
+      ? new Promise((r) => (release = () => r(end(ref, confirmation))))
+      : end(ref, confirmation);
+  try {
+    p.app.askEnd(p.app.remoteSessions.find((r) => r.name === "lead")!);
+    const ended = p.app.endSession(false);
+    for (let i = 0; i < 100 && p.names().includes("lead"); i++) await Bun.sleep(5);
+    expect(p.names()).toEqual(["shell-a"]);
+    release();
+    await ended;
+    expect(p.names()).toEqual([]);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
+
+test("a session that was created and then ended does not come back from its creation hold", async () => {
+  const p = await open([]);
+  try {
+    const made = row("fresh", 5);
+    p.app.created.set("fresh", { ref: made, at: p.app.now() });
+    p.app.remoteSessions = [made];
+    p.app.forgetEnded([made]);
+    // A read that started before the creation does not list it.
+    p.app.remoteSessions = p.app.keepCreated([], p.app.now() - 1000);
+    expect(p.app.remoteSessions.map((r) => r.name)).toEqual([]);
+  } finally {
+    p.t.renderer.destroy();
+  }
+});

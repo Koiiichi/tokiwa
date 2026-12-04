@@ -473,3 +473,21 @@ test("a session dropped on a row of another project moves into that project", as
     p.t.renderer.destroy();
   }
 });
+
+test("closing every project keeps their titles, so that a click can open them again", async () => {
+  const p = await projects({ orderFile: join(mkdtempSync(join(tmpdir(), "tokiwa-order-")), "order.json") });
+  try {
+    for (const path of ["studio", "inbox"]) p.app.collapsed.add(path);
+    p.app.drawSessions();
+    await p.t.renderOnce();
+    expect(p.app.sessionRows()).toEqual([]);
+    const frame = p.lines().join("\n");
+    expect(frame).toContain("▸ studio");
+    expect(frame).toContain("▸ inbox");
+    await p.t.mockMouse.click(p.at("studio").x + 3, p.at("studio").y);
+    await Bun.sleep(30);
+    expect(p.app.sessionRows().map((r) => r.name)).toContain("claude-a");
+  } finally {
+    p.t.renderer.destroy();
+  }
+});
