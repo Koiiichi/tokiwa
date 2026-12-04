@@ -327,6 +327,25 @@ test("stale project titles say last known", async () => {
   }
 });
 
+test("a closed project still says last known when its rows are stale", async () => {
+  const w = await open();
+  try {
+    w.app.show("shell");
+    const project = w.app
+      .sessionTree()
+      .find((e) => e.kind === "project" && e.title === "workspaces/workbench");
+    w.app.collapsed.add(project!.kind === "project" ? project!.path : "");
+    w.mode.fail = true;
+    w.clock.at = 30_000;
+    await w.app.refreshSessions();
+    await w.t.renderOnce();
+    // The narrow list shortens the title of a closed project to keep its count and its mark.
+    expect(w.t.captureCharFrame()).toMatch(/▸ workspaces\/\S* +\d+ · last known/);
+  } finally {
+    await w.close();
+  }
+});
+
 test("only a project with snapshot rows says last known, not a local group", async () => {
   const w = await open();
   try {

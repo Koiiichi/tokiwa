@@ -133,7 +133,8 @@ esac
         # 2030-01-01T00:00:00Z is 1893456000.
         (config / 'host.env').write_text('# the test host\ninstance=i-0123456789abcdef0\nprofile=work\n'
                                          'region=us-east-1\naccount=123456789012\nend=2030-01-01T00:00:00Z\n')
-        self.env = dict(os.environ, HOME=str(self.home))
+        # The launcher's access check lives in the cache folder: keep it in the test home.
+        self.env = dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(self.home / '.cache'))
         self.env.pop('BROWSER', None)
         self.env.pop('TOKIWA_SIGN_IN_BROWSER', None)
 
@@ -549,6 +550,85 @@ esac
 
     def calls(self):
         return (self.home / 'calls').read_text()
+
+    def checks(self):
+        calls = self.calls().splitlines()
+        return (sum('get-caller-identity' in c for c in calls),
+                sum('describe-instances' in c and 'InstanceType' not in c for c in calls))
+
+    def test_a_passed_access_check_counts_for_60_seconds(self):
+        for _ in range(2):
+            self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (1, 1))
+        check = self.home / '.cache/tokiwa/checked'
+        self.assertEqual(oct(check.stat().st_mode & 0o777), '0o600')
+
+    def test_an_access_check_older_than_60_seconds_is_made_again(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        check = self.home / '.cache/tokiwa/checked'
+        at, key = check.read_text().split(' ', 1)
+        check.write_text(f'{int(at) - 61} {key}')
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_a_failed_call_forgets_the_access_check(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertNotEqual(self.run_cli('state', 'lead', 'bad;id').returncode, 0)
+        self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_another_host_is_checked_again(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        config = self.home / '.config/tokiwa/host.env'
+        config.write_text(config.read_text().replace('i-0123456789abcdef0', 'i-0fedcba9876543210'))
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_an_access_check_without_account_counts_too(self):
+        config = self.home / '.config/tokiwa/host.env'
+        config.write_text(config.read_text().replace('account=123456789012\n', ''))
+        for _ in range(2):
+            self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (1, 1))
+
+    def test_a_failed_interactive_connection_forgets_the_access_check(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertTrue((self.home / '.cache/tokiwa/checked').exists())
+        code, _, _ = self.run_cli_in_terminal('attach', 'backend', session_exit=255)
+        self.assertEqual(code, 255)
+        self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
+
+    def test_a_check_dated_in_the_future_is_made_again(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        check = self.home / '.cache/tokiwa/checked'
+        at, key = check.read_text().split(' ', 1)
+        check.write_text(f'{int(at) + 3600} {key}')
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_an_image_paste_always_checks_the_host(self):
+        # A paste writes to S3 before the host refuses, so it never reuses a check.
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        image = self.paste_setup()
+        self.assertEqual(self.run_cli('paste-image', 'lead', '1:$2:3', str(image)).returncode, 0)
+        self.assertEqual(self.checks(), (2, 2))
+
+    def test_a_check_that_cannot_be_removed_does_not_hide_the_failure(self):
+        self.assertEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        folder = self.home / '.cache/tokiwa'
+        folder.chmod(0o500)
+        try:
+            result = self.run_cli('state', 'lead', 'bad;id')
+        finally:
+            folder.chmod(0o700)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('identity', result.stderr)
+
+    def test_a_stopped_host_is_never_remembered(self):
+        self.env['TEST_STATE'] = 'stopped'
+        self.assertNotEqual(self.run_cli('state', 'lead', '1:$2:3').returncode, 0)
+        self.assertFalse((self.home / '.cache/tokiwa/checked').exists())
 
     def test_state_calls_the_helper_state_mode(self):
         result = self.run_cli('state', 'lead', '1:$2:3')

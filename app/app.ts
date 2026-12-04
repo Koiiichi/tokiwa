@@ -478,6 +478,11 @@ export class App {
   starting = new Map<string, string>();
   /** Sessions that this app created, and when: a read that began earlier cannot list them. */
   created = new Map<string, { ref: SessionRef; at: number }>();
+  /**
+   * The sessions that this app ended, by identity, with the time of the end. A snapshot read that
+   * started before the end can still list one; it stays out of the list until a later read.
+   */
+  ended = new Map<string, number>();
   /** The key presses so far: a new session opens in the pane only when none came meanwhile. */
   inputs = 0;
   /** A project that waits for the answer to "end it?". */
@@ -497,6 +502,10 @@ export class App {
   /** The order of the top-level projects, saved in `orderFile`. */
   projectOrder: string[] = [];
   orderFile?: string;
+  /** The projects whose sessions the list hides: a click on a title closes or opens it. Kept with the order. */
+  collapsed = new Set<string>();
+  /** The title that a click last closed or opened, so that a double click (a rename) can undo it. */
+  titleToggled = { path: "", at: 0 };
   /** A project title being dragged, so that a gap between projects can show where it lands. */
   dragging?: string;
   /** The last press on a session row, to tell a double click. */
@@ -576,6 +585,10 @@ export class App {
       if (Array.isArray(saved?.order))
         this.projectOrder = saved.order.filter(
           (p: unknown) => typeof p === "string",
+        );
+      if (Array.isArray(saved?.collapsed))
+        this.collapsed = new Set(
+          saved.collapsed.filter((p: unknown) => typeof p === "string"),
         );
     } catch {
       // No saved order yet, or an unreadable one: projects sort by name.
@@ -793,7 +806,8 @@ export class App {
       border: ["right"],
       borderColor: theme.line,
       paddingRight: 1,
-      paddingTop: 1,
+      // The first row of the list is a blank line that takes a dropped project as the first one.
+      paddingTop: 0,
       // A click in the sidebar outside a session row gives the keyboard to the list. The
       // terminal keeps running. A row stops the click, so it attaches its session instead.
       onMouseDown: () => this.focusSessions(),
@@ -2623,16 +2637,34 @@ export class App {
     if (this.palette) this.drawActions();
   }
   /** End the asked session, and its shells unless `keepShells`. Folders and history stay. */
+  /** Take sessions that ended out of the list now, without waiting for the next snapshot. */
+  forgetEnded(refs: SessionRef[]) {
+    const at = this.now();
+    for (const ref of refs) this.ended.set(ref.identity, at);
+    // A session created moments before keeps no creation hold once it ended.
+    for (const [name, made] of this.created)
+      if (this.ended.has(made.ref.identity)) this.created.delete(name);
+    this.remoteSessions = this.remoteSessions.filter((r) => !this.ended.has(r.identity));
+    this.drawSessions();
+  }
+  /** End one session; it leaves the list when its end returns. */
+  async endAndForget(ref: SessionRef) {
+    const answer = await this.backend.end(ref, ref.name);
+    this.forgetEnded([ref]);
+    return answer;
+  }
   async endSession(keepShells: boolean) {
     const pending = this.ending;
     if (!pending || pending.busy) return;
     pending.busy = `ending ${pending.ref.name}…`;
     this.redrawEnding();
     try {
-      await this.backend.end(pending.ref, pending.ref.name);
-      if (!keepShells)
-        for (const child of pending.children)
-          await this.backend.end(child, child.name);
+      const refs = [pending.ref, ...(keepShells ? [] : pending.children)];
+      // Each end is its own launcher call: they run at the same time, and each session leaves the list
+      // when its own end returns.
+      const results = await Promise.allSettled(refs.map((ref) => this.endAndForget(ref)));
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw (failed as PromiseRejectedResult).reason;
       this.record("remote-operation", { operation: "end", keepShells });
       this.notify(
         `ended ${pending.ref.name}${!keepShells && pending.children.length ? ` and ${pending.children.length} shell${pending.children.length === 1 ? "" : "s"}` : ""}`,
@@ -2837,9 +2869,14 @@ export class App {
     pending.busy = `ending ${pending.refs.length} session${pending.refs.length === 1 ? "" : "s"}…`;
     this.redrawEnding();
     try {
-      for (const ref of pending.refs) await this.backend.end(ref, ref.name);
-      if (!pending.path.startsWith("/"))
+      const results = await Promise.allSettled(pending.refs.map((ref) => this.endAndForget(ref)));
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw (failed as PromiseRejectedResult).reason;
+      if (!pending.path.startsWith("/")) {
         await this.backend.forgetProject(pending.path);
+        delete this.backend.projects[pending.path];
+        this.drawSessions();
+      }
       this.record("remote-operation", { operation: "end-project" });
       this.notify(`ended ${projectTitle(pending.path)}`);
     } catch (e) {
@@ -3036,6 +3073,7 @@ export class App {
           const to = parent ? `${parent}/${name}` : name;
           working(`Renaming to ${to}…`);
           await this.backend.moveProject(pending.path, to);
+          this.moveCollapsed(pending.path, to);
           const at = this.projectOrder.indexOf(pending.path);
           if (at >= 0) this.placeProject(to, this.projectOrder[at + 1] ?? null);
           break;
@@ -3059,7 +3097,13 @@ export class App {
    * that began later, or that lists the session, ends the hold.
    */
   keepCreated(rows: SessionRef[], started: number) {
-    const kept = [...rows];
+    for (const [identity, at] of this.ended)
+      // A read that started after the end speaks for the host, also when the session is still there.
+      // While a view of the ended session is still open (its transport closes a moment after the
+      // end), the identity stays, so that the view brings no row back.
+      if (started >= at && !this.shells.some((s) => s.remote?.identity === identity))
+        this.ended.delete(identity);
+    const kept = rows.filter((r) => !this.ended.has(r.identity));
     for (const [name, made] of this.created) {
       if (started > made.at || rows.some((r) => r.name === name))
         this.created.delete(name);
@@ -4225,7 +4269,12 @@ export class App {
       shell: this.shells.find((s) => named(s) === ref.name),
     }));
     for (const shell of this.shells)
-      if (named(shell) && !remote.some((r) => r.shell === shell))
+      if (
+        named(shell) &&
+        !remote.some((r) => r.shell === shell) &&
+        // An ended session's view can stay open a moment after the end; it brings no row back.
+        !(shell.remote && this.ended.has(shell.remote.identity))
+      )
         remote.push({
           name: shell.name,
           project: shell.remote?.project ?? shell.cwd,
@@ -4252,7 +4301,21 @@ export class App {
    * views (see `projectTree`), then the local shells. A background session has a row only while
    * a view of it is open, so that the list shows what the pane shows.
    */
+  /** The tree of the list, without the rows of the closed projects: the sidebar draws this one. */
   sessionTree(): TreeEntry<SessionRow>[] {
+    // A closed project keeps its title; its sessions and the projects inside it leave the list.
+    let closed: number | undefined;
+    return this.fullTree().filter((e) => {
+      if (closed !== undefined) {
+        if (e.kind === "project" ? e.depth > closed : e.depth >= closed) return false;
+        closed = undefined;
+      }
+      if (e.kind === "project" && e.path && this.collapsed.has(e.path)) closed = e.depth;
+      return true;
+    });
+  }
+  /** The whole tree, also the rows of closed projects: search and the stale marks read it. */
+  fullTree(): TreeEntry<SessionRow>[] {
     const named = (s: Shell) => s.remote?.name ?? s.remoteName;
     const shown = this.remoteRows().filter(
       (r) => r.shell || !r.ref || !isBackground(r.ref),
@@ -4457,6 +4520,8 @@ export class App {
         ...opts,
         content: styled(spans),
       });
+    // The blank line at the top of the list: a project dropped on it goes first.
+    this.drawGap("group-gap-top", this.firstProject(), inner);
     // A failed read of the sessions alone shows as a line at the top of the list.
     const failed = this.viewFailure("sessions");
     if (failed) {
@@ -4465,7 +4530,9 @@ export class App {
       );
       line("list-error-gap", [{ text: "", tone: "dim" }]);
     }
-    if (!rows.length) {
+    const tree = this.sessionTree();
+    // A list whose projects are all closed has no rows but keeps its titles, so a click can open them.
+    if (!rows.length && !tree.some((e) => e.kind === "project" && e.path)) {
       // The band or the line above names the cause. The list adds a key only when neither names
       // one: not when its own line says `u retry`, and not for a `setup` failure, which has no key.
       const key = this.signInExpired()
@@ -4500,7 +4567,6 @@ export class App {
       reason.forEach((span, i) => line(`list-status-${i}`, [span]));
       return;
     }
-    const tree = this.sessionTree();
     const focus = this.listHasFocus();
     // The cells before a session's glyph: two per project level, two more for a child.
     const indentOf = (e: TreeEntry<SessionRow>) =>
@@ -4530,7 +4596,8 @@ export class App {
     // A title is old only when its own rows come from the session snapshot.
     this.snapshotProjects.clear();
     let owner = "";
-    for (const entry of tree) {
+    // The rows of a closed project still make its title stale.
+    for (const entry of this.fullTree()) {
       if (entry.kind === "project") {
         if (entry.depth === 0) owner = entry.path;
       } else if (entry.item.freshness) this.snapshotProjects.add(owner);
@@ -4616,6 +4683,10 @@ export class App {
               this.dropped = true;
               this.askOperation({ operation: "rename-session", ref: row.ref });
             }
+          },
+          // A session dropped on a row moves into the project of that row.
+          onMouseDrop: (event: MouseEvent) => {
+            if (row.ref && !isTempRow(row)) void this.dropOn(row.ref.project, event, true);
           },
           onMouseUp: (event: MouseEvent) => {
             // A release attaches the session, unless it ended a drag on a project.
@@ -4758,6 +4829,7 @@ export class App {
    */
   drawProjectTitle(entry: TreeProject, g: number) {
     const local = entry.path === "" && !this.remoteSessions.length;
+    const closed = !!entry.path && this.collapsed.has(entry.path);
     const box = this.box(this.sessionScroll, `group-${g}`, {
       height: 1,
       flexDirection: "row",
@@ -4775,6 +4847,9 @@ export class App {
         this.lastTitlePress = { path: twice ? "" : entry.path, at: now };
         if (twice && entry.path && !local) {
           this.dropped = true;
+          // The first click of a double click closed or opened the project: a rename leaves it as it was.
+          if (this.titleToggled.path === entry.path && now - this.titleToggled.at < 400)
+            this.toggleProject(entry.path);
           this.askOperation({ operation: "rename-project", path: entry.path });
         }
       },
@@ -4783,9 +4858,16 @@ export class App {
       },
       onMouseUp: (event: MouseEvent) => {
         event.stopPropagation();
+        // A release that ends no drag and no rename is a click: it closes or opens the project.
+        const click = !this.dragging && !this.dropped && !!entry.path;
         setTimeout(() => {
           this.dragging = undefined;
-          if (!this.dropped && !this.disposed) this.focusSessions();
+          if (this.dropped || this.disposed) return;
+          if (click) {
+            this.toggleProject(entry.path);
+            this.titleToggled = { path: entry.path, at: Date.now() };
+          }
+          this.focusSessions();
         }, 0);
       },
       onMouseDrop: (event: MouseEvent) => this.dropOn(entry.path, event),
@@ -4799,7 +4881,9 @@ export class App {
       selectable: false,
       content: styled([
         { text: "  ".repeat(entry.depth), tone: "value" },
+        ...(closed ? [{ text: "▸ ", tone: "dim" as const }] : []),
         { text: entry.title, tone: "title" },
+        ...(closed ? this.closedSummary(entry.path) : []),
         // Only a top-level title: the project's rows hold values from an old snapshot.
         ...(entry.depth === 0 &&
         this.snapshotProjects.has(entry.path) &&
@@ -4829,6 +4913,8 @@ export class App {
           event.stopPropagation();
           run();
         },
+        // The release belongs to the control too: it must not close or open the project.
+        onMouseUp: (event: MouseEvent) => event.stopPropagation(),
       });
     const add = control("new", "+", () =>
       this.askOperation({
@@ -4887,6 +4973,7 @@ export class App {
       if (!path.startsWith("/") && path.includes("/")) {
         const top = path.split("/").at(-1)!;
         await this.backend.moveProject(path, top);
+        this.moveCollapsed(path, top);
         path = top;
       }
       this.placeProject(path, before);
@@ -4904,22 +4991,59 @@ export class App {
     const at = before === null ? -1 : order.indexOf(before);
     order.splice(at < 0 ? order.length : at, 0, path);
     this.projectOrder = order;
-    if (this.orderFile)
-      try {
-        mkdirSync(dirname(this.orderFile), { recursive: true, mode: 0o700 });
-        writeFileSync(
-          this.orderFile,
-          JSON.stringify({ order }, null, 1) + "\n",
-          {
-            mode: 0o600,
-          },
-        );
-      } catch (e) {
-        this.notify(
-          `the order was not saved: ${String(e).replace(/^Error: /, "")}`,
-          true,
-        );
-      }
+    this.saveListState();
+    this.drawSessions();
+  }
+  /** Save the order of the top-level projects and the closed projects, on this Mac. */
+  saveListState() {
+    if (!this.orderFile) return;
+    try {
+      mkdirSync(dirname(this.orderFile), { recursive: true, mode: 0o700 });
+      writeFileSync(
+        this.orderFile,
+        JSON.stringify({ order: this.projectOrder, collapsed: [...this.collapsed] }, null, 1) + "\n",
+        { mode: 0o600 },
+      );
+    } catch (e) {
+      this.notify(`the list was not saved: ${String(e).replace(/^Error: /, "")}`, true);
+    }
+  }
+  /** The count of a closed project's sessions, and how many of them need you, for its title. */
+  closedSummary(path: string): { text: string; tone: Tone }[] {
+    const rows = this.remoteRows().filter(
+      (r) =>
+        (r.project === path || r.project.startsWith(path + "/")) &&
+        !isTempRow(r) &&
+        (r.shell || !r.ref || !isBackground(r.ref)),
+    );
+    const needs = rows.filter((r) => this.rowStatus(r).state === "needs-you").length;
+    return [
+      { text: `  ${rows.length}`, tone: "dim" },
+      ...(needs ? [{ text: ` · ◈ ${needs} need${needs === 1 ? "s" : ""} you`, tone: "warning" as Tone }] : []),
+    ];
+  }
+  /** Open each closed project that holds this row, so that the row shows in the list. */
+  openProjectOf(row: SessionRow) {
+    const before = this.collapsed.size;
+    for (const path of [...this.collapsed])
+      if (row.project === path || row.project.startsWith(path + "/")) this.collapsed.delete(path);
+    if (this.collapsed.size !== before) this.saveListState();
+  }
+  /** A project that moved keeps its closed state, and so do the closed projects inside it. */
+  moveCollapsed(from: string, to: string) {
+    const moved = [...this.collapsed].filter((p) => p === from || p.startsWith(from + "/"));
+    if (!moved.length) return;
+    for (const path of moved) {
+      this.collapsed.delete(path);
+      this.collapsed.add(to + path.slice(from.length));
+    }
+    this.saveListState();
+  }
+  /** Close a project in the list, or open it again. */
+  toggleProject(path: string) {
+    if (this.collapsed.has(path)) this.collapsed.delete(path);
+    else this.collapsed.add(path);
+    this.saveListState();
     this.drawSessions();
   }
   /** The sessions of a project and of the projects inside it. */
@@ -4943,13 +5067,15 @@ export class App {
   /**
    * Move what was dropped on a project: a session into the project, or a project inside it. A
    * drop on the Workspace title (`target` empty) makes a project top-level. Only labels change.
+   * With `sessionsOnly`, the drop is on a session row, and only a session moves.
    */
-  async dropOn(target: string, event: MouseEvent) {
+  async dropOn(target: string, event: MouseEvent, sessionsOnly = false) {
     let source: any = event.source;
     let item = undefined;
     while (source && !(item = this.dragItems.get(source)))
       source = source.parent;
-    if (!item) return;
+    // A row takes only a session: a project dropped on a row would nest by accident.
+    if (!item || (sessionsOnly && item.kind !== "session")) return;
     this.dropped = true;
     event.stopPropagation();
     const last =
@@ -4975,6 +5101,7 @@ export class App {
         )
           return;
         await this.backend.moveProject(item.path, to);
+        this.moveCollapsed(item.path, to);
         this.notify(`moved ${item.title} to ${to}`);
         // On Workspace, the project also goes first.
         if (!target) this.placeProject(to, this.firstProject());
@@ -5244,7 +5371,8 @@ export class App {
   }
   /** List what the search can reach: the sessions and the actions that apply now. */
   searchItems(): { sessions: SearchItem[]; actions: SearchItem[] } {
-    const rows = this.sessionRows();
+    // Search finds the sessions of closed projects too; opening one opens its project.
+    const rows = this.fullTree().flatMap((e) => (e.kind === "session" ? [e.item] : []));
     const hidden = this.backgroundRows().filter(
       (row) => !rows.some((r) => r.name === row.name),
     );
@@ -5252,7 +5380,10 @@ export class App {
       label: row.name,
       detail: row.title,
       category: "Sessions",
-      run: () => this.openRow(row, "keyboard"),
+      run: () => {
+        this.openProjectOf(row);
+        this.openRow(row, "keyboard");
+      },
     }));
     const actions = this.actions
       .filter((a) => !a.available || a.available())

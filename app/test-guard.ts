@@ -27,11 +27,14 @@ BackendClient.prototype.call = function (this: BackendClient, args: string[]) {
   );
 };
 
-// Keep every test away from the user's saved project order: each test run uses an empty one.
-import { mkdtempSync } from "node:fs";
+// Keep every test away from the user's saved project order and closed projects: each test starts with
+// none, so that a title that one test clicks does not stay closed in the next.
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { beforeEach } from "bun:test";
 const scratch = mkdtempSync(join(tmpdir(), "tokiwa-test-"));
 process.env.TOKIWA_ORDER_FILE = join(scratch, "project-order.json");
+beforeEach(() => rmSync(process.env.TOKIWA_ORDER_FILE!, { force: true }));
 // No test writes the user's error log.
 process.env.TOKIWA_ERROR_LOG = join(scratch, "errors.log");
 // No test opens the user's browser: a link that a test opens runs /usr/bin/true instead.

@@ -381,14 +381,15 @@ export class BackendClient {
    */
   async tempCommand(name: string, source?: SessionRef) {
     sessionName(name);
+    // The host refuses a name that a session already has. A snapshot read costs a whole Run Command
+    // round trip, so only a temp shell from a source reads one, to check the source's identity.
+    if (!source) return [this.launcher, "temp", name];
     const rows = await this.sessions();
     if (rows.some((s) => s.name === name))
       throw new Error("The temp shell name already exists. No session was started.");
-    if (source && !rows.some((s) => s.name === source.name && s.identity === source.identity))
+    if (!rows.some((s) => s.name === source.name && s.identity === source.identity))
       throw new Error("The source session changed. No temp shell was started.");
-    return source
-      ? [this.launcher, "temp", name, "--from", sessionName(source.name)]
-      : [this.launcher, "temp", name];
+    return [this.launcher, "temp", name, "--from", sessionName(source.name)];
   }
   /**
    * End a temp session only while it runs only shells. The host checks the identity and the panes in
@@ -493,7 +494,7 @@ export class BackendClient {
   async end(ref: SessionRef, confirmation: string) {
     if (confirmation !== ref.name)
       throw new Error("Enter the exact session name.");
-    await this.resolve(ref.name, ref.identity);
-    return this.call(["--end-confirmed", ref.name, ref.identity]);
+    // The host checks the identity in the same tmux queue as the end, so no snapshot read goes first.
+    return this.call(["--end-confirmed", sessionName(ref.name), ref.identity]);
   }
 }

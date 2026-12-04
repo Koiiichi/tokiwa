@@ -155,7 +155,12 @@ Commands for the agent in a session, Claude Code or Codex. They read what its ho
   relaunch  Restart an idle Claude Code agent with a settings file of the host, in the same pane and conversation
 EOF
 }
-fail() { printf 'Tokiwa: %s\n' "$*" >&2; exit 1; }
+# A passed check of the AWS sign-in and the host state counts for 60 seconds (see below). Any failure
+# forgets it, so that the next call checks again.
+check_file=${XDG_CACHE_HOME:-$HOME/.cache}/tokiwa/checked
+# The removal is best effort: a folder that refuses it must not hide the failure or skip the cleanup.
+forget_check() { rm -f "$check_file" 2>/dev/null || true; }
+fail() { forget_check; printf 'Tokiwa: %s\n' "$*" >&2; exit 1; }
 # The same rules as the host, for the message in $input_file. They run here first, so that a refused
 # message makes no AWS call.
 check_message_text() {
@@ -541,10 +546,28 @@ aws_access_category() {
 }
 # fail, then name the category on the last line of stderr when the caller asked for it.
 fail_access() {
+ forget_check
  printf 'Tokiwa: %s\n' "$2" >&2
  [[ ${TOKIWA_ERROR_CATEGORY:-0} != 1 ]] || printf 'tokiwa-error: %s\n' "$1" >&2
  exit 1
 }
+# The two checks below cost one AWS CLI start each, about two seconds together. A check that passed less
+# than 60 seconds ago for the same profile, region, instance and account counts again, so that the calls of
+# one action (for example a create, then the attach) and the app's regular reads do not pay for it each
+# time. A call that fails because the sign-in expired or the host stopped forgets the check.
+# read drops a trailing space, so an absent account is written as a dash.
+check_key="$profile $region $instance ${account:--}"
+checked=0
+# spend reads the instance itself. An image paste and a copy write to S3 before the host can refuse, so
+# they check that the host runs first. A stamp from the future (a clock that stepped back) counts for nothing.
+if [[ $mode != spend && $mode != paste-image && $mode != cp && -f $check_file ]] \
+   && read -r check_at check_rest < "$check_file" && [[ $check_at =~ ^[0-9]+$ && $check_rest == "$check_key" ]] \
+   && check_age=$(( $(date +%s) - check_at )) && (( check_age >= 0 && check_age < 60 )); then
+ checked=1
+fi
+if (( checked )); then
+ note 'Tokiwa · host running (checked less than a minute ago)\n' >&2
+else
 note 'Tokiwa · checking AWS access…\n' >&2
 # The SSO session ends after the organization's sign-in time limit. In an interactive terminal, start the browser
 # login and continue. The dashboard and scripted calls keep failing with the command to run.
@@ -578,6 +601,8 @@ fi
 state=$(aws_call ec2 describe-instances --instance-ids "$instance" --query 'Reservations[0].Instances[0].State.Name' --output text) || fail 'The host state could not be read.'
 [[ $state == running ]] || fail "The host is $state. No restart was requested."
 note 'Tokiwa · host running\n' >&2
+( umask 077; mkdir -p "${check_file%/*}" && printf '%s %s\n' "$(date +%s)" "$check_key" > "$check_file" ) 2>/dev/null || true
+fi
 # The interface that asked, for the audit log on the host: this command, the MCP server or the app.
 via=${TOKIWA_VIA:-cli}
 [[ $via =~ ^(cli|mcp|app)$ ]] || via=cli
@@ -1091,6 +1116,8 @@ stty -onlcr 2>/dev/null || true
 [[ $mode != secret ]] || stty -echo 2>/dev/null || true
 session_status=0
 aws --profile "$profile" --region "$region" ssm start-session --target "$instance" --document-name AWS-StartInteractiveCommand --parameters "$parameters" || session_status=$?
+# A failed connection can be an expired sign-in that the remembered check skipped: the next call checks again.
+(( session_status == 0 )) || forget_check
 stty "$local_tty" 2>/dev/null || true
 printf '\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1004l\033[?2004l\033[?1l\033>\033[>4m\033[<u\033[?25h'
 # After a clean detach, tmux has already left the alternate screen. Leave it here only after a failure.
