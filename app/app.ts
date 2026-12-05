@@ -4414,7 +4414,12 @@ export class App {
   needsYou(row: SessionRow) {
     const ref = row.ref;
     if (!ref) return false;
-    const bell = !!ref.bell && this.acknowledged.get(ref.name) !== ref.identity;
+    // tmux keeps a bell until a client views the window, and gives it no time. An agent that
+    // reports a turn in progress moved on from it: the bell counts again when the turn ends.
+    const bell =
+      !!ref.bell &&
+      this.acknowledged.get(ref.name) !== ref.identity &&
+      ref.agent?.state !== "working";
     const asked =
       !!ref.attention && this.attentionSeen.get(ref.name) !== ref.attention;
     // An agent that waits on a question or an approval needs you until it moves on.
