@@ -7,6 +7,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { App, type Shell } from "./app";
 import { BackendClient } from "./backend";
 import { landingPrevious, landingSessions } from "./landing-fixture";
+import { stateGuides } from "./sessions";
 
 const pause = (ms = 80) => Bun.sleep(ms);
 
@@ -141,6 +142,84 @@ test("a detach in a split pair brings the other view of the pair forward", async
     expect(w.front().name).toBe("web-lead");
     expect(w.app.pair).toBeUndefined();
     expect(w.front().terminal.focused).toBe(true);
+  } finally {
+    await w.dispose();
+  }
+});
+
+/** The line of a session row in the frame. */
+const rowLine = (w: Awaited<ReturnType<typeof workspace>>, name: string) =>
+  w.lines().find((l) => new RegExp(`[◆◇◈○· ] ${name}\\b`).test(l.slice(0, 44)))!;
+
+test("a hidden open view has a dim ╎ on its row", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    w.app.drawSessions();
+    await w.t.renderOnce();
+    expect(rowLine(w, "web-lead").trimStart()).toMatch(/^╎ /);
+    expect(rowLine(w, "coder-lead").trimStart()).toMatch(/^▎ /);
+    expect(rowLine(w, "claude-test")).not.toContain("╎");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("an ended view has no ╎", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    w.view("web-lead").exited = true;
+    w.app.drawSessions();
+    await w.t.renderOnce();
+    expect(rowLine(w, "web-lead")).not.toContain("╎");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("the footer says a hidden view is open in this window", async () => {
+  const w = await workspace(220);
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.focusSessions();
+    w.app.footerNotice = undefined;
+    await w.t.renderOnce();
+    const y = w.lines().indexOf(rowLine(w, "web-lead"));
+    await w.t.mockMouse.moveTo(rowLine(w, "web-lead").indexOf("web-lead") + 2, y);
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("open in this window · enter shows it");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("the guide of a hidden view says so in its two long forms", () => {
+  const forms = stateGuides("web-lead", "quiet", 0, false, true).map((f) =>
+    f.map((s) => s.text).join(""),
+  );
+  expect(forms[0]).toEndWith(" · open in this window · enter shows it");
+  expect(forms[1]).toEndWith(" · open in this window · enter shows it");
+  expect(forms[2]).toEndWith(" · open here");
+});
+
+test("a narrow footer says a hidden view is open here", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.focusSessions();
+    w.app.footerNotice = undefined;
+    await w.t.renderOnce();
+    const y = w.lines().indexOf(rowLine(w, "web-lead"));
+    await w.t.mockMouse.moveTo(rowLine(w, "web-lead").indexOf("web-lead") + 2, y);
+    await w.t.renderOnce();
+    expect(w.footer()).toEndWith("· open here");
   } finally {
     await w.dispose();
   }

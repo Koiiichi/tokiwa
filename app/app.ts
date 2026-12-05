@@ -3603,6 +3603,7 @@ export class App {
             status.state,
             status.others,
             dimNeedsYou(status.state, row),
+            this.hiddenView(row),
           )
         : [];
     const fit = fitFooter(
@@ -4479,8 +4480,14 @@ export class App {
     if (isTempRow(row)) return row.ref || row.shell?.remoteName ? "host" : "local";
     return ref && runsOnlyShell(ref) ? "shell" : "";
   }
+  /** True when the row's view is open in this window, live, and out of the pane. */
+  hiddenView(row: SessionRow) {
+    const shell = row.shell;
+    return !!shell && this.shells.includes(shell) && !shell.exited && !this.visible().includes(shell);
+  }
   rowSignature() {
     return JSON.stringify([
+      this.sessionRows().filter((r) => this.hiddenView(r)).map((r) => r.name),
       this.renderer.width,
       this.listSelection,
       this.listHasFocus(),
@@ -4741,10 +4748,13 @@ export class App {
         // of the bar; the accent name still marks the session in the pane.
         part("marker", [
           {
-            text: selected ? "› " : current ? "▎ " : "  ",
-            // While the terminal has the keyboard, its own edge is lit and this bar dims.
+            text: selected ? "› " : current ? "▎ " : this.hiddenView(row) ? "╎ " : "  ",
+            // While the terminal has the keyboard, its own edge is lit and this bar dims. The mark
+            // of an open view out of the pane is always dim.
             tone:
-              current && !selected && this.terminalFocused() ? "dim" : "accent",
+              !selected && (this.hiddenView(row) || (current && this.terminalFocused()))
+                ? "dim"
+                : "accent",
           },
           { text: "  ".repeat(entry.depth), tone: "value" },
           { text: entry.child ? "└ " : "", tone: "dim" },
