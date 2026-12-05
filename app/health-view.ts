@@ -293,7 +293,8 @@ export type Tone =
   | "memory"
   | "warning"
   | "critical"
-  | "track";
+  | "track"
+  | "mark";
 /** One run of text in one tone. `bar` marks the cells of a bar: its fill and its track. */
 export interface Span {
   text: string;

@@ -130,6 +130,8 @@ export const theme = {
   line: "#292929",
   // A bar track: a thin line that stays visible on the dark ground but recedes behind the fill.
   track: "#454850",
+  // The mark of a view out of the pane: a faint grey, apart from the status colours.
+  mark: "#5c606b",
   // The edge of the view with the keyboard once its glow settles: the accent at low weight.
   edge: "#3d6e60",
   cpu: "#74c9ad",
@@ -147,6 +149,7 @@ const tones: Record<Tone, string> = {
   warning: theme.warning,
   critical: theme.critical,
   track: theme.track,
+  mark: theme.mark,
 };
 const healthConfigPath = join(
   process.env.HOME ?? "",
@@ -4539,6 +4542,18 @@ export class App {
     if (isTempRow(row)) return row.ref || row.shell?.remoteName ? "host" : "local";
     return ref && runsOnlyShell(ref) ? "shell" : "";
   }
+  /**
+   * The bar column of a row. The view in the pane has a neutral bar, which dims while its terminal
+   * has the keyboard (the terminal's own edge is lit then); a live view out of the pane has a faint
+   * hairline. Neither takes a status colour. The selected row's marker takes the place of the bar.
+   */
+  rowMarker(row: SessionRow, selected: boolean): Span {
+    if (selected) return { text: "› ", tone: "accent" };
+    if (row.shell && row.shell === this.shells[this.active])
+      return { text: "▎ ", tone: this.terminalFocused() ? "dim" : "value" };
+    if (this.hiddenView(row)) return { text: "▏ ", tone: "mark" };
+    return { text: "  ", tone: "mark" };
+  }
   /** True when the row's view is open in this window, live, and out of the pane. */
   hiddenView(row: SessionRow) {
     const shell = row.shell;
@@ -4812,15 +4827,7 @@ export class App {
         // The selection band carries a marker too, so it reads without colour. It takes the place
         // of the bar; the accent name still marks the session in the pane.
         part("marker", [
-          {
-            text: selected ? "› " : current ? "▎ " : this.hiddenView(row) ? "╎ " : "  ",
-            // While the terminal has the keyboard, its own edge is lit and this bar dims. The mark
-            // of an open view out of the pane is always dim.
-            tone:
-              !selected && (this.hiddenView(row) || (current && this.terminalFocused()))
-                ? "dim"
-                : "accent",
-          },
+          this.rowMarker(row, selected),
           { text: "  ".repeat(entry.depth), tone: "value" },
           { text: entry.child ? "└ " : "", tone: "dim" },
         ]);
