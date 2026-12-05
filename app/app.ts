@@ -1727,8 +1727,16 @@ export class App {
       : (shell.remote?.name ?? shell.name);
     this.discardView(shell);
     if (notice) this.notify(notice);
-    // An ended view cannot take the keyboard: the list takes it, as with no view.
-    if (front && !inList && this.shells[this.active] && !this.shells[this.active].exited) {
+    // Only a detach that the person asked for hands the keyboard to the next view: after an end
+    // that nobody asked for, keys that the person still types must not reach another session. An
+    // ended view cannot take the keyboard either: the list takes it, as with no view.
+    if (
+      front &&
+      !inList &&
+      shell.detaching &&
+      this.shells[this.active] &&
+      !this.shells[this.active].exited
+    ) {
       this.returnToTerminal();
     } else if (front) {
       this.focusSessions();
@@ -4526,12 +4534,18 @@ export class App {
   /** True when the row's view is open in this window, live, and out of the pane. */
   hiddenView(row: SessionRow) {
     const shell = row.shell;
-    return !!shell && this.shells.includes(shell) && !shell.exited && !this.visible().includes(shell);
+    if (!shell || !this.shells.includes(shell) || shell.exited) return false;
+    // The rule of layoutPanes: the other view of a pair shows only when the layout is not single.
+    const active = this.shells[this.active];
+    const paired = !!this.pair?.includes(active) && this.pair.includes(shell);
+    const single = paneLayout(this.renderer.width, this.renderer.height) === "single";
+    return !(shell === active || (paired && !single));
   }
   rowSignature() {
     return JSON.stringify([
       this.sessionRows().filter((r) => this.hiddenView(r)).map((r) => r.name),
       this.renderer.width,
+      this.renderer.height,
       this.listSelection,
       this.listHasFocus(),
       this.active,
@@ -4897,6 +4911,8 @@ export class App {
       });
     }
     this.sessionScroll.scrollChildIntoView(`list-${this.listSelection}`);
+    // The controls of the list follow the selected row, for example its detach.
+    this.drawFooter();
   }
   /**
    * Draw a project title in the session list. Under the pointer it shows + (a new session in the

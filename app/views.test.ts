@@ -474,3 +474,67 @@ test("in the list, with another row selected, the footer names the pane's sessio
     await w.dispose();
   }
 });
+
+test("the list footer follows the selection between an attached and an unattached row", async () => {
+  const w = await workspace(160);
+  try {
+    await w.attach("web-lead");
+    w.app.focusSessions();
+    w.app.footerNotice = undefined;
+    const rows = w.app.sessionRows();
+    w.app.listSelection = rows.findIndex((r) => r.name === "web-lead");
+    w.app.drawSessions();
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("d detach");
+    // The row after web-lead has no view.
+    w.t.mockInput.pressArrow("down");
+    await pause();
+    await w.t.renderOnce();
+    expect(w.app.sessionRows()[w.app.listSelection].shell).toBeUndefined();
+    expect(w.footer()).toContain("ctrl+k d detach web-lead");
+    w.t.mockInput.pressArrow("up");
+    await pause();
+    await w.t.renderOnce();
+    expect(w.footer()).not.toContain("ctrl+k d detach");
+    expect(w.footer()).toContain("d detach");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a split view out of a single-view layout has the ╎ mark", async () => {
+  const w = await workspace(80, 12);
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    const [a, b] = [w.view("web-lead"), w.view("coder-lead")];
+    w.app.pair = [a, b];
+    w.app.active = w.app.shells.indexOf(b);
+    w.app.layoutPanes();
+    const row = w.app.sessionRows().find((r) => r.name === "web-lead")!;
+    expect(a.pane.visible).toBe(false);
+    expect(w.app.hiddenView(row)).toBe(true);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a session that ends by itself gives the keyboard to the list, not to another view", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    const shell = w.view("coder-lead");
+    // No detach was asked: the transport reports that the session ended.
+    shell.startupOutput = "[exited]\n";
+    w.app.afterExit(shell);
+    await pause(20);
+    expect(w.app.listFocused).toBe(true);
+    expect(w.app.shells.some((s) => s.terminal.focused)).toBe(false);
+  } finally {
+    await w.dispose();
+  }
+});
