@@ -224,3 +224,93 @@ test("a narrow footer says a hidden view is open here", async () => {
     await w.dispose();
   }
 });
+
+/** Ctrl+K, then Tab. */
+const switchKey = async (w: Awaited<ReturnType<typeof workspace>>) => {
+  w.t.mockInput.pressKey("k", { ctrl: true });
+  await pause();
+  w.t.mockInput.pressTab();
+  await pause();
+  await w.t.renderOnce();
+};
+
+test("ctrl+k tab shows the previous view and a second press returns", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    await w.t.renderOnce();
+    await switchKey(w);
+    expect(w.app.palette).toBeUndefined();
+    expect(w.front().name).toBe("web-lead");
+    expect(w.front().terminal.focused).toBe(true);
+    await switchKey(w);
+    expect(w.front().name).toBe("coder-lead");
+    expect(w.front().terminal.focused).toBe(true);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("ctrl+k tab works from the list", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.focusSessions();
+    await w.t.renderOnce();
+    await switchKey(w);
+    expect(w.front().name).toBe("web-lead");
+    expect(w.app.listFocused).toBe(false);
+    expect(w.front().terminal.focused).toBe(true);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("ctrl+k tab does nothing with one live view", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    w.view("web-lead").exited = true;
+    await w.t.renderOnce();
+    await switchKey(w);
+    expect(w.front().name).toBe("coder-lead");
+    // Tab is no search text: the search stays open and empty.
+    expect(w.app.palette).toBeDefined();
+    expect(w.app.search?.value ?? "").toBe("");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("the footer shows switch only with two live views", async () => {
+  const w = await workspace(160);
+  try {
+    await w.attach("web-lead");
+    w.app.returnToTerminal();
+    w.app.footerNotice = undefined;
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).not.toContain("switch");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    w.app.footerNotice = undefined;
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("switch ctrl+k tab");
+    // The list's footer puts the key first.
+    w.app.focusSessions();
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("esc terminal · ctrl+k tab switch · z focus");
+  } finally {
+    await w.dispose();
+  }
+});

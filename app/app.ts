@@ -990,6 +990,17 @@ export class App {
             void this.attachRemote(s.name, s.remote.identity, true);
         },
       },
+      "switch-view": {
+        available: () => !!this.previousView(),
+        run: () => {
+          const to = this.previousView();
+          if (!to) return;
+          this.confirmLeave(() => {
+            this.active = this.shells.indexOf(to);
+            this.returnToTerminal();
+          }, to);
+        },
+      },
       detach: {
         available: () => Boolean(this.targetShell()?.remote),
         run: () => {
@@ -3817,6 +3828,9 @@ export class App {
           ...(this.remoteInPane()
             ? [hint("detach", "ctrl+k d", "detach", 6, () => this.detachPane())]
             : []),
+          ...(this.previousView()
+            ? [{ ...hint("switch", "ctrl+k tab", "switch", 4, () => this.runAction("switch-view")), yields: true }]
+            : []),
           hint("focus", "ctrl+k z", "focus", 2, () => this.toggleFocus()),
           hint("sessions", "ctrl+k w", "sessions", 5, () =>
             this.focusSessions(),
@@ -3866,6 +3880,9 @@ export class App {
             hint("terminal", "esc", "terminal", 4, () =>
               this.returnToTerminal(),
             ),
+            ...(this.previousView()
+              ? [{ ...hint("switch", "ctrl+k tab", "switch", 3, () => this.runAction("switch-view")), yields: true }]
+              : []),
             hint("focus", "z", "focus", 2, () => this.toggleFocus()),
           ]
         : []),
@@ -5386,14 +5403,19 @@ export class App {
       ? this.renderer.width - 2
       : Math.min(56, this.renderer.width - 4);
   }
-  /** The quick keys that apply now: Detach and Focus need a view in the pane. */
+  /**
+   * The quick keys that apply now: Detach and Focus need a view in the pane, and the switch a
+   * second live view.
+   */
   quickKeys(): QuickKey[] {
     return QUICK_KEYS.filter((q) =>
       q.id === "detach"
         ? this.remoteInPane()
         : q.id === "focus"
           ? !!this.shells[this.active]
-          : true,
+          : q.id === "switch-view"
+            ? !!this.previousView()
+            : true,
     );
   }
   runQuickKey(quick: QuickKey) {
