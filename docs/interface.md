@@ -43,7 +43,7 @@ The screen has a header, a problem band of two rows while the link fails, a navi
 | Workspace | The session list and the terminal views. The app opens on this view with the keyboard in the session list, unless `--attach` names a session. |
 | Health | The instance, the spend estimate, the workbench limits, storage and network. See [Health](health.md). |
 
-Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view, and a [temp shell](#temp-shells) that ends removes its own.
+Each terminal view keeps its PTY and its screen while another view or the Health view shows. The app keeps at most four terminal views, including views whose process ended. Only **Close pane** (`c`) removes a view, and a [temp shell](#temp-shells) that ends removes its own. When the view in the pane closes, the other view of its pair comes forward, else the live view that was in the pane most recently before it. After a detach that you asked for, that view keeps the keyboard. After any other end, for example a session that ended by itself, the list takes the keyboard, so that keys you still type reach no other session. The list also takes it when no live view remains, or when it already had the keyboard as the view closed. `ctrl+k tab` switches to the view that was in the pane before the current one.
 
 Until a session is attached, the right side shows `No session attached`, a status line, and `t opens a temp shell · ? shortcuts`. The status line tells how to attach a session. When the list has no sessions, it gives the same state as the list instead: `Reading sessions…` until the first read ends, `No sessions read.` after a failed read, or `The session list is empty.` No shell starts by itself.
 
@@ -133,6 +133,7 @@ Top-level projects follow the order that you set by drag, then sort by name. A b
 | Mark | Meaning |
 | --- | --- |
 | `▎` in the bar column, accent name | The session in the pane. The bar dims while its terminal has the keyboard. |
+| `╎` in the bar column, dim | A view of the session is open in this window, out of the pane, and its process runs. Enter shows it at once. The footer adds `open in this window · enter shows it`, or `open here` when space is tight. |
 | `›` and the selection band | The selected row, while the list has the keyboard. |
 | `¹` to `⁹`, then `⁹⁺` | The clients attached elsewhere. The count leaves out this app's own client while its transport is open. |
 | `attaching` | The app attaches the session now. |
@@ -178,8 +179,8 @@ The footer is one line of controls for the current context, with a message at it
 
 | Context | Footer |
 | --- | --- |
-| A terminal has the keyboard | `detach ctrl+k d · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session) |
-| The list has the keyboard | `↑↓ select · enter attach · esc terminal · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open) |
+| A terminal has the keyboard | `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
+| The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `d detach` when the selected row has a view of a remote session, else `ctrl+k d detach NAME` for the remote session in the pane; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list is empty | `u refresh · t temp shell · ? shortcuts · q quit` |
 | Health | `↑↓ scroll · w sessions · ? shortcuts` (`↑↓ scroll` only when the view does not fit) |
 | Search | `↑↓ select · enter open · esc close`; for a prompt, `enter confirm · esc cancel` |
@@ -222,7 +223,7 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | `enter` | **Attach** the selected session, or bring its open view forward. |
 | `esc` | **Back to terminal**: give the keyboard back to the active view. |
 | `r` | **Reconnect**: close the transport, check the session identity and start a new transport. |
-| `d` | **Detach** the remote session. The view closes, and the keyboard goes to the list on its row. On the view of a dropped connection, `d` closes the view. |
+| `d` | **Detach** the remote session. The view closes. From a terminal, the view used before it comes forward with the keyboard. When no live view remains, or when `d` was pressed in the list, the keyboard goes to the list on its row. On the view of a dropped connection, `d` closes the view. |
 | `p` | **Move to project**: the search asks for a name path such as `team/api`. |
 | `x` | **End session**: the row asks first. See [Ending a session](#ending-a-session). On a local shell, `x` closes it, and asks first only when a program runs in it. |
 
@@ -236,6 +237,7 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | `ctrl+k d` | **Detach**: a quick key of the search. |
 | `ctrl+k z` | **Focus**: a quick key of the search. |
 | `ctrl+k w` | **Sessions**: a quick key of the search. |
+| `ctrl+k tab` | **Switch view**: show the view that was in the pane before the current one, with the keyboard in it. A second press returns. A quick key of the search. |
 | `ctrl+k ?` | **Shortcuts**: a quick key of the search. |
 | `n` | **Shell here**: open a second shell beside the active view, in the folder of the session. |
 | `]` | **Other pane**: move the keyboard to the other of two views. |
@@ -307,9 +309,10 @@ On an empty input, the first keystroke runs a quick key at once. Any other first
 | `d` | Detach | A remote session with an open transport is in the pane. |
 | `z` | Focus | A view is open. |
 | `w` | Sessions | Always. |
+| `tab` | Switch view | Two or more views are open and their process runs. |
 | `?` | Shortcuts | Always. |
 
-Ctrl, Alt, Meta and Shift never run a quick key. `?` is the one exception for Shift.
+Ctrl, Alt, Meta and Shift never run a quick key. `?` is the one exception for Shift. Tab is no search text, so `tab` takes no letter from the search.
 
 ### Search-only actions
 

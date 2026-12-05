@@ -158,8 +158,9 @@ test("the footer of the list and of Health", async () => {
     await w.attach("web-lead");
     w.app.focusSessions();
     await w.t.renderOnce();
+    // The selected row is the attached session, so the list offers its detach.
     expect(footer(w)).toBe(
-      "↑↓ select · enter attach · esc terminal · z focus · ? shortcuts · q quit",
+      "↑↓ select · enter attach · d detach · esc terminal · z focus · ? shortcuts · q quit",
     );
     w.app.show("health");
     await w.t.renderOnce();

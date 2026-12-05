@@ -544,6 +544,19 @@ export class App {
   }
   set active(value: number) {
     this.state.active = value;
+    const shell = this.shells[value];
+    if (shell) this.recent = [shell, ...this.recent.filter((s) => s !== shell)];
+  }
+  /** The views in the order of their last use in the pane, the most recent first. */
+  recent: Shell[] = [];
+  /**
+   * The live view that was in the pane before the active one, in the order of `recent`. A view
+   * that opened while the person was elsewhere was never in the pane; it follows the others.
+   */
+  previousView(): Shell | undefined {
+    const active = this.shells[this.active];
+    const live = (s: Shell) => s !== active && this.shells.includes(s) && !s.exited;
+    return this.recent.find(live) ?? this.shells.find(live);
   }
   events: object[] = [];
   disposed = false;
@@ -979,6 +992,19 @@ export class App {
           const s = this.targetShell();
           if (s?.remote)
             void this.attachRemote(s.name, s.remote.identity, true);
+        },
+      },
+      "switch-view": {
+        available: () => !!this.previousView(),
+        run: () => {
+          const to = this.previousView();
+          if (!to) return;
+          this.confirmLeave(() => {
+            // The target can close while a question holds the switch.
+            if (!this.shells.includes(to) || to.exited) return;
+            this.active = this.shells.indexOf(to);
+            this.returnToTerminal();
+          }, to);
         },
       },
       detach: {
@@ -1664,14 +1690,29 @@ export class App {
     shell.adapter.closeTransport();
     shell.pane.destroyRecursively();
     this.shells = this.shells.filter((s) => s !== shell);
-    if (this.pair?.includes(shell)) this.pair = undefined;
-    this.active = Math.max(
-      0,
-      this.shells.indexOf(focused === shell ? this.shells[0] : focused),
-    );
+    this.recent = this.recent.filter((s) => s !== shell);
+    // The other view of a pair stays in the pane; otherwise the view used most recently before
+    // the one in front takes its place.
+    const other = this.pair?.includes(shell) ? this.pair.find((s) => s !== shell) : undefined;
+    if (other) this.pair = undefined;
+    // An ended partner gives way to a live view.
+    const partner = other && !other.exited ? other : undefined;
+    const kept = (s: Shell) => this.shells.includes(s);
+    const next =
+      focused === shell
+        ? (partner ??
+          this.recent.find((s) => kept(s) && !s.exited) ??
+          this.shells.find((s) => !s.exited) ??
+          this.recent.find(kept) ??
+          this.shells[0])
+        : focused;
+    this.active = Math.max(0, this.shells.indexOf(next));
     this.show("shell");
   }
-  /** Close the view of a transport that ended, and return to the list from it. */
+  /**
+   * Close the view of a transport that ended. When it was in front, the view that comes forward
+   * keeps the keyboard; the list takes it when no view remains, or when it had it already.
+   */
   closeEndedView(shell: Shell, notice?: string) {
     const front =
       this.shells[this.active] === shell &&
@@ -1680,12 +1721,24 @@ export class App {
       !this.sheetOpen;
     // A transport ends some seconds after a detach. A person who is in the list by then keeps
     // their row; the keyboard moves to the row of this view only from its terminal.
-    const row = this.listFocused
+    const inList = this.listFocused;
+    const row = inList
       ? this.sessionRows()[this.listSelection]?.name
       : (shell.remote?.name ?? shell.name);
     this.discardView(shell);
     if (notice) this.notify(notice);
-    if (front) {
+    // Only a detach that the person asked for hands the keyboard to the next view: after an end
+    // that nobody asked for, keys that the person still types must not reach another session. An
+    // ended view cannot take the keyboard either: the list takes it, as with no view.
+    if (
+      front &&
+      !inList &&
+      shell.detaching &&
+      this.shells[this.active] &&
+      !this.shells[this.active].exited
+    ) {
+      this.returnToTerminal();
+    } else if (front) {
       this.focusSessions();
       const index = this.sessionRows().findIndex((r) => r.name === row);
       if (index >= 0) this.listSelection = index;
@@ -1788,6 +1841,7 @@ export class App {
     // Closing the view closes only its local transport. Remote state remains owned by the backend.
     auxiliary.pane.destroyRecursively();
     this.shells = this.shells.filter((s) => s !== auxiliary);
+    this.recent = this.recent.filter((s) => s !== auxiliary);
     this.pair = undefined;
     this.active = Math.max(0, this.shells.indexOf(source));
     this.show("shell");
@@ -3583,6 +3637,7 @@ export class App {
             status.state,
             status.others,
             dimNeedsYou(status.state, row),
+            this.hiddenView(row),
           )
         : [];
     const fit = fitFooter(
@@ -3796,6 +3851,9 @@ export class App {
           ...(this.remoteInPane()
             ? [hint("detach", "ctrl+k d", "detach", 6, () => this.detachPane())]
             : []),
+          ...(this.previousView()
+            ? [{ ...hint("switch", "ctrl+k tab", "switch", 4, () => this.runAction("switch-view")), yields: true }]
+            : []),
           hint("focus", "ctrl+k z", "focus", 2, () => this.toggleFocus()),
           hint("sessions", "ctrl+k w", "sessions", 5, () =>
             this.focusSessions(),
@@ -3816,13 +3874,7 @@ export class App {
             ...(this.targetShell() && this.isLocal(this.targetShell()!)
               ? [hint("end", "x", "close", 6, () => this.runAction("end"))]
               : []),
-            ...(this.targetShell()?.exited && this.targetShell()?.remote
-              ? [
-                  hint("detach", "d", "close view", 6, () =>
-                    this.runAction("detach"),
-                  ),
-                ]
-              : []),
+            ...this.listDetachHints(),
           ]
         : [
             ...(this.retryOffered("sessions") || this.signInExpired()
@@ -3845,6 +3897,9 @@ export class App {
             hint("terminal", "esc", "terminal", 4, () =>
               this.returnToTerminal(),
             ),
+            ...(this.previousView()
+              ? [{ ...hint("switch", "ctrl+k tab", "switch", 3, () => this.runAction("switch-view")), yields: true }]
+              : []),
             hint("focus", "z", "focus", 2, () => this.toggleFocus()),
           ]
         : []),
@@ -3912,7 +3967,27 @@ export class App {
     const shell = this.shells[this.active];
     return !!shell?.remote && !shell.exited;
   }
-  /** Detach the remote session in the pane. Its process ends, and the keyboard goes to the list. */
+  /**
+   * The detach control of the list. A selected row with a view offers `d` for that view; otherwise
+   * a remote session in the pane is named, with the quick key that detaches it from anywhere.
+   */
+  listDetachHints(): Hint[] {
+    const target = this.targetShell();
+    if (target?.remote)
+      return [
+        hint("detach", "d", target.exited ? "close view" : "detach", 6, () =>
+          this.runAction("detach"),
+        ),
+      ];
+    const pane = this.remoteInPane() ? this.shells[this.active] : undefined;
+    return pane?.remote
+      ? [hint("detach", "ctrl+k d", `detach ${pane.remote.name}`, 6, () => this.detachPane())]
+      : [];
+  }
+  /**
+   * Detach the remote session in the pane. Its process ends; the view used before it comes forward
+   * with the keyboard, or the list takes the keyboard when no view remains.
+   */
   detachPane() {
     if (this.remoteInPane()) this.detach(this.shells[this.active]);
   }
@@ -4456,9 +4531,21 @@ export class App {
     if (isTempRow(row)) return row.ref || row.shell?.remoteName ? "host" : "local";
     return ref && runsOnlyShell(ref) ? "shell" : "";
   }
+  /** True when the row's view is open in this window, live, and out of the pane. */
+  hiddenView(row: SessionRow) {
+    const shell = row.shell;
+    if (!shell || !this.shells.includes(shell) || shell.exited) return false;
+    // The rule of layoutPanes: the other view of a pair shows only when the layout is not single.
+    const active = this.shells[this.active];
+    const paired = !!this.pair?.includes(active) && this.pair.includes(shell);
+    const single = paneLayout(this.renderer.width, this.renderer.height) === "single";
+    return !(shell === active || (paired && !single));
+  }
   rowSignature() {
     return JSON.stringify([
+      this.sessionRows().filter((r) => this.hiddenView(r)).map((r) => r.name),
       this.renderer.width,
+      this.renderer.height,
       this.listSelection,
       this.listHasFocus(),
       this.active,
@@ -4718,10 +4805,13 @@ export class App {
         // of the bar; the accent name still marks the session in the pane.
         part("marker", [
           {
-            text: selected ? "› " : current ? "▎ " : "  ",
-            // While the terminal has the keyboard, its own edge is lit and this bar dims.
+            text: selected ? "› " : current ? "▎ " : this.hiddenView(row) ? "╎ " : "  ",
+            // While the terminal has the keyboard, its own edge is lit and this bar dims. The mark
+            // of an open view out of the pane is always dim.
             tone:
-              current && !selected && this.terminalFocused() ? "dim" : "accent",
+              !selected && (this.hiddenView(row) || (current && this.terminalFocused()))
+                ? "dim"
+                : "accent",
           },
           { text: "  ".repeat(entry.depth), tone: "value" },
           { text: entry.child ? "└ " : "", tone: "dim" },
@@ -4821,6 +4911,8 @@ export class App {
       });
     }
     this.sessionScroll.scrollChildIntoView(`list-${this.listSelection}`);
+    // The controls of the list follow the selected row, for example its detach.
+    this.drawFooter();
   }
   /**
    * Draw a project title in the session list. Under the pointer it shows + (a new session in the
@@ -5353,14 +5445,19 @@ export class App {
       ? this.renderer.width - 2
       : Math.min(56, this.renderer.width - 4);
   }
-  /** The quick keys that apply now: Detach and Focus need a view in the pane. */
+  /**
+   * The quick keys that apply now: Detach and Focus need a view in the pane, and the switch a
+   * second live view.
+   */
   quickKeys(): QuickKey[] {
     return QUICK_KEYS.filter((q) =>
       q.id === "detach"
         ? this.remoteInPane()
         : q.id === "focus"
           ? !!this.shells[this.active]
-          : true,
+          : q.id === "switch-view"
+            ? !!this.previousView()
+            : true,
     );
   }
   runQuickKey(quick: QuickKey) {

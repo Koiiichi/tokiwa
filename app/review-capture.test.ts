@@ -59,10 +59,11 @@ test("footer, search and hover captures stay readable at 156x40, 100x30 and 62x2
         : "detach ctrl+k d · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?",
     );
     const list = await captureScene("list", width, height);
+    // The list is on the attached row, so it offers that session's detach.
     expect(last(list)).toBe(
       width < 100
-        ? "enter attach · esc terminal · z focus · ? shortcuts · q quit"
-        : "↑↓ select · enter attach · esc terminal · z focus · ? shortcuts · q quit",
+        ? "attach · detach · terminal · focus · shortcuts · quit"
+        : "↑↓ select · enter attach · d detach · esc terminal · z focus · ? shortcuts · q quit",
     );
     expect(list).not.toContain("what these mean");
     const empty = await captureScene("search-empty", width, height);

@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import {
   fitFooter,
   fitHints,
+  hint,
   hintText,
   lineLength,
   MESSAGE_GAP,
@@ -140,4 +141,26 @@ test("no message gives the plain fit", () => {
   expect(ids(fit)).toEqual(ids({ hints: list }));
   expect(fit.form).toBe(-1);
   expect(fit.takesLine).toBe(false);
+});
+
+test("a control that yields gives way before the message shortens", () => {
+  const forms = noticeForms("detached web · it keeps running", false).map(
+    (f) => f.length,
+  );
+  const extra = { ...hint("switch", "ctrl+k tab", "switch", 4, () => {}), yields: true };
+  const width = lineLength(list, true, "key-first") + MESSAGE_GAP + forms[0];
+  const fit = fitFooter([extra, ...list], forms, width, "key-first");
+  expect(ids(fit)).toEqual(ids({ hints: list }));
+  expect(fit.form).toBe(0);
+  // With room for both, the control stays.
+  const wide = fitFooter([extra, ...list], forms, width + 40, "key-first");
+  expect(ids(wide)).toContain("switch");
+});
+
+test("a control that yields gives way before the other controls lose their keys", () => {
+  const extra = { ...hint("switch", "ctrl+k tab", "switch", 4, () => {}), yields: true };
+  const width = lineLength(list, true, "key-first");
+  const fit = fitFooter([extra, ...list], [], width, "key-first");
+  expect(fit.keys).toBe(true);
+  expect(ids(fit)).toEqual(ids({ hints: list }));
 });

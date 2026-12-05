@@ -126,6 +126,12 @@ export const KEYMAP: Binding[] = [
     label: "Sessions",
   },
   {
+    id: "switch-view",
+    group: "Terminal",
+    key: "ctrl+k tab",
+    label: "Switch view",
+  },
+  {
     id: "quick-shortcuts",
     group: "Terminal",
     key: "ctrl+k ?",
@@ -171,12 +177,15 @@ export const QUICK_KEYS = [
   { key: "d", id: "detach", label: "detach" },
   { key: "z", id: "focus", label: "focus" },
   { key: "w", id: "sessions", label: "sessions" },
+  // Tab is no search text, so the switch takes no letter from the search.
+  { key: "tab", id: "switch-view", label: "switch view" },
   { key: "?", id: "shortcuts", label: "shortcuts" },
 ] as const;
 export type QuickKey = (typeof QUICK_KEYS)[number];
 
 /** Find the quick key of a key press. Shift (except for `?`), Ctrl, Alt and Meta never match. */
 export function quickKey(key: {
+  name?: string;
   sequence: string;
   ctrl?: boolean;
   meta?: boolean;
@@ -184,8 +193,10 @@ export function quickKey(key: {
   shift?: boolean;
 }): QuickKey | undefined {
   if (key.ctrl || key.meta || key.option) return undefined;
-  return QUICK_KEYS.find(
-    (q) => key.sequence === q.key && (q.key === "?" || !key.shift),
+  return QUICK_KEYS.find((q) =>
+    q.key === "tab"
+      ? key.name === "tab" && !key.shift
+      : key.sequence === q.key && (q.key === "?" || !key.shift),
   );
 }
 

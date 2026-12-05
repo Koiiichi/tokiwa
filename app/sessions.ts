@@ -399,6 +399,7 @@ export function stateGuides(
   state: RowState,
   others: number,
   stale = false,
+  hidden = false,
 ): Span[][] {
   const glyph: Span[] =
     state === "unknown"
@@ -417,9 +418,17 @@ export function stateGuides(
         },
       ]
     : [];
+  // A view of the session is open in this window, out of the pane.
+  const open: Span[] = hidden
+    ? [{ text: " · open in this window · enter shows it", tone: "dim" }]
+    : [];
   return [
-    [...glyph, { text: STATE_GUIDE[state](name), tone: "dim" }, ...clients],
-    [...glyph, { text: STATE_GUIDE[state](name), tone: "dim" }],
-    [...glyph, { text: STATE_SHORT[state](name), tone: "dim" }],
+    [...glyph, { text: STATE_GUIDE[state](name), tone: "dim" }, ...clients, ...open],
+    [...glyph, { text: STATE_GUIDE[state](name), tone: "dim" }, ...open],
+    [
+      ...glyph,
+      { text: STATE_SHORT[state](name), tone: "dim" },
+      ...(hidden ? [{ text: " · open here", tone: "dim" as const }] : []),
+    ],
   ];
 }

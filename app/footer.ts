@@ -11,6 +11,8 @@ export interface Hint {
   run?: () => void;
   /** The hint sits at the right end of the line, label first. */
   end?: boolean;
+  /** The hint leaves the line before a message shortens: a convenience that a notice outranks. */
+  yields?: boolean;
 }
 /**
  * `key-first` writes `enter attach`, for keys that act directly. `label-first` writes
@@ -94,7 +96,18 @@ export function fitFooter(
   width: number,
   order: HintOrder,
   optional = false,
-) {
+): ReturnType<typeof fitHints> & { form: number; takesLine: boolean } {
+  // A control that yields stays only while every other control keeps its place and its key, and
+  // the whole message fits beside them.
+  if (hints.some((h) => h.yields)) {
+    const all = fitFooter(hints.map((h) => ({ ...h, yields: false })), forms, width, order, optional);
+    const whole =
+      all.keys &&
+      all.hints.length === hints.length &&
+      (!forms.length || (all.form === 0 && !all.takesLine));
+    if (whole) return all;
+    hints = hints.filter((h) => !h.yields);
+  }
   const base = fitHints(hints, width, order);
   if (!forms.length) return { ...base, form: -1, takesLine: false };
   // The separator before an end control is in the line length, unless that control is alone.
