@@ -74,14 +74,17 @@ test("the list nests projects and child shells, and keeps an empty saved project
   try {
     const list = p.lines().map((l) => l.slice(0, 34).trimEnd());
     const shown = list.slice(list.findIndex((l) => l.includes("archive")));
-    expect(shown.slice(0, 9)).toEqual([
+    // A blank line parts a title from its first session row; a subproject title follows at once.
+    expect(shown.slice(0, 11)).toEqual([
       "  archive",
       "",
       "  inbox",
+      "",
       "  ›   notes",
       "",
       "  studio",
       "    api",
+      "",
       "        claude-a",
       "      └   shell-1",
     ]);
