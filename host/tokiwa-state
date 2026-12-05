@@ -231,9 +231,12 @@ def record(argv):
         tmux("set-option", "-qu", "-t", pane, "@tokiwa_agent")
     elif state != "note":
         begin(pane, state)
-    elif option(pane, "@tokiwa_agent").partition(":")[0] == "idle":
+    else:
         # A turn that a message from another session starts fires no prompt hook. A tool call proves the turn.
-        begin(pane, "working")
+        # The check and the write are one tmux command, so a `waiting` that a question hook of the same event
+        # records at the same time is never overwritten.
+        tmux("if-shell", "-F", "-t", pane, "#{m:idle:*,#{@tokiwa_agent}}",
+             f"set-option -q -t {pane} @tokiwa_agent working:{int(time.time())}")
     if "--turn" in flags:
         turn = option(pane, "@tokiwa_agent_turn")
         put("@tokiwa_agent_turn", str(int(turn) + 1 if digits(turn) else 1))

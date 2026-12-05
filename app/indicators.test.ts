@@ -699,18 +699,31 @@ test("a bell from before a new turn does not make a working agent need you", asy
   }
 });
 
-test("an attach reads the session list at once, so the agent's word is current", async () => {
+test("after an attach, the row shows the agent's current word", async () => {
   const w = await workspace();
   try {
-    let reads = 0;
-    const read = w.app.backend.sessions.bind(w.app.backend);
-    w.app.backend.sessions = async () => {
-      reads++;
-      return read();
-    };
+    // The agent started a turn after the last read.
+    w.snapshot.current = landingSessions.map((s) =>
+      s.name === "web-lead" ? { ...s, agent: { state: "working", at: 1767000200 } } : s,
+    );
     await w.attach("web-lead");
-    for (let i = 0; i < 50 && reads === 0; i++) await pause(10);
-    expect(reads).toBeGreaterThan(0);
+    for (let i = 0; i < 50 && !w.row("web-lead").includes("working"); i++) await pause(10);
+    await w.t.renderOnce();
+    expect(w.row("web-lead")).toContain("working");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a frozen agent that reported working does not hide its bell", async () => {
+  const w = await workspace();
+  try {
+    w.snapshot.current = withBell("coder-lead", true).map((s) =>
+      s.name === "coder-lead" ? { ...s, frozen: true, agent: { state: "working", at: 1767000100 } } : s,
+    );
+    await w.app.refreshSessions();
+    await w.t.renderOnce();
+    expect(w.row("coder-lead")).toContain("needs you");
   } finally {
     await w.dispose();
   }
