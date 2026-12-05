@@ -3866,13 +3866,7 @@ export class App {
             ...(this.targetShell() && this.isLocal(this.targetShell()!)
               ? [hint("end", "x", "close", 6, () => this.runAction("end"))]
               : []),
-            ...(this.targetShell()?.exited && this.targetShell()?.remote
-              ? [
-                  hint("detach", "d", "close view", 6, () =>
-                    this.runAction("detach"),
-                  ),
-                ]
-              : []),
+            ...this.listDetachHints(),
           ]
         : [
             ...(this.retryOffered("sessions") || this.signInExpired()
@@ -3964,6 +3958,23 @@ export class App {
   remoteInPane() {
     const shell = this.shells[this.active];
     return !!shell?.remote && !shell.exited;
+  }
+  /**
+   * The detach control of the list. A selected row with a view offers `d` for that view; otherwise
+   * a remote session in the pane is named, with the quick key that detaches it from anywhere.
+   */
+  listDetachHints(): Hint[] {
+    const target = this.targetShell();
+    if (target?.remote)
+      return [
+        hint("detach", "d", target.exited ? "close view" : "detach", 6, () =>
+          this.runAction("detach"),
+        ),
+      ];
+    const pane = this.remoteInPane() ? this.shells[this.active] : undefined;
+    return pane?.remote
+      ? [hint("detach", "ctrl+k d", `detach ${pane.remote.name}`, 6, () => this.detachPane())]
+      : [];
   }
   /**
    * Detach the remote session in the pane. Its process ends; the view used before it comes forward

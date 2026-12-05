@@ -180,7 +180,7 @@ The footer is one line of controls for the current context, with a message at it
 | Context | Footer |
 | --- | --- |
 | A terminal has the keyboard | `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
-| The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
+| The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `d detach` when the selected row has a view of a remote session, else `ctrl+k d detach NAME` for the remote session in the pane; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list is empty | `u refresh · t temp shell · ? shortcuts · q quit` |
 | Health | `↑↓ scroll · w sessions · ? shortcuts` (`↑↓ scroll` only when the view does not fit) |
 | Search | `↑↓ select · enter open · esc close`; for a prompt, `enter confirm · esc cancel` |

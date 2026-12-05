@@ -429,3 +429,48 @@ test("a live view comes forward before an ended split partner", async () => {
     await w.dispose();
   }
 });
+
+test("in the list, a row with an open view offers d detach for that view", async () => {
+  const w = await workspace(160);
+  try {
+    await w.attach("web-lead");
+    w.app.focusSessions();
+    w.app.listSelection = w.app.sessionRows().findIndex((r) => r.name === "web-lead");
+    w.app.footerNotice = undefined;
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("d detach");
+    const detached: string[] = [];
+    w.view("web-lead").adapter.detach = () => void detached.push("web-lead");
+    w.t.mockInput.pressKey("d");
+    await pause();
+    expect(detached).toEqual(["web-lead"]);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("in the list, with another row selected, the footer names the pane's session for ctrl+k d", async () => {
+  const w = await workspace(160);
+  try {
+    await w.attach("web-lead");
+    w.app.focusSessions();
+    w.app.listSelection = w.app.sessionRows().findIndex((r) => r.name === "claude-test");
+    w.app.footerNotice = undefined;
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("ctrl+k d detach web-lead");
+    expect(w.footer()).not.toMatch(/(^|· )d detach/);
+    const detached: string[] = [];
+    w.view("web-lead").adapter.detach = () => void detached.push("web-lead");
+    w.t.mockInput.pressKey("k", { ctrl: true });
+    await pause();
+    await w.t.mockInput.typeText("d");
+    await pause();
+    expect(detached).toEqual(["web-lead"]);
+  } finally {
+    await w.dispose();
+  }
+});
