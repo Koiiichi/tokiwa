@@ -151,7 +151,7 @@ test("a detach in a split pair brings the other view of the pair forward", async
 const rowLine = (w: Awaited<ReturnType<typeof workspace>>, name: string) =>
   w.lines().find((l) => new RegExp(`[◆◇◈○· ] ${name}\\b`).test(l.slice(0, 44)))!;
 
-test("a hidden open view has a dim ╎ on its row", async () => {
+test("a hidden open view has a faint ▏ on its row", async () => {
   const w = await workspace();
   try {
     await w.attach("web-lead");
@@ -159,15 +159,15 @@ test("a hidden open view has a dim ╎ on its row", async () => {
     w.app.returnToTerminal();
     w.app.drawSessions();
     await w.t.renderOnce();
-    expect(rowLine(w, "web-lead").trimStart()).toMatch(/^╎ /);
+    expect(rowLine(w, "web-lead").trimStart()).toMatch(/^▏ /);
     expect(rowLine(w, "coder-lead").trimStart()).toMatch(/^▎ /);
-    expect(rowLine(w, "claude-test")).not.toContain("╎");
+    expect(rowLine(w, "claude-test")).not.toContain("▏");
   } finally {
     await w.dispose();
   }
 });
 
-test("an ended view has no ╎", async () => {
+test("an ended view has no ▏", async () => {
   const w = await workspace();
   try {
     await w.attach("web-lead");
@@ -176,7 +176,7 @@ test("an ended view has no ╎", async () => {
     w.view("web-lead").exited = true;
     w.app.drawSessions();
     await w.t.renderOnce();
-    expect(rowLine(w, "web-lead")).not.toContain("╎");
+    expect(rowLine(w, "web-lead")).not.toContain("▏");
   } finally {
     await w.dispose();
   }
@@ -504,7 +504,7 @@ test("the list footer follows the selection between an attached and an unattache
   }
 });
 
-test("a split view out of a single-view layout has the ╎ mark", async () => {
+test("a split view out of a single-view layout has the ▏ mark", async () => {
   const w = await workspace(80, 12);
   try {
     await w.attach("web-lead");
@@ -534,6 +534,25 @@ test("a session that ends by itself gives the keyboard to the list, not to anoth
     await pause(20);
     expect(w.app.listFocused).toBe(true);
     expect(w.app.shells.some((s) => s.terminal.focused)).toBe(false);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("the row marks: a faint hairline out of the pane, a neutral bar in the pane, never a status colour", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.focusSessions();
+    const row = (name: string) => w.app.sessionRows().find((r) => r.name === name)!;
+    expect(w.app.rowMarker(row("web-lead"), false)).toEqual({ text: "▏ ", tone: "mark" });
+    expect(w.app.rowMarker(row("coder-lead"), false)).toEqual({ text: "▎ ", tone: "value" });
+    expect(w.app.rowMarker(row("claude-test"), false)).toEqual({ text: "  ", tone: "mark" });
+    expect(w.app.rowMarker(row("claude-test"), true)).toEqual({ text: "› ", tone: "accent" });
+    // While the terminal has the keyboard, its own edge is lit and the bar dims.
+    w.app.returnToTerminal();
+    expect(w.app.rowMarker(row("coder-lead"), false)).toEqual({ text: "▎ ", tone: "dim" });
   } finally {
     await w.dispose();
   }

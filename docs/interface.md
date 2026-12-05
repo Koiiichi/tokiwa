@@ -132,8 +132,8 @@ Top-level projects follow the order that you set by drag, then sort by name. A b
 
 | Mark | Meaning |
 | --- | --- |
-| `▎` in the bar column, accent name | The session in the pane. The bar dims while its terminal has the keyboard. |
-| `╎` in the bar column, dim | A view of the session is open in this window, out of the pane, and its process runs. Enter shows it at once. The footer adds `open in this window · enter shows it`, or `open here` when space is tight. |
+| `▎` in the bar column, white, and an accent name | The session in the pane. The bar dims to grey while its terminal has the keyboard. |
+| `▏` in the bar column, faint grey | A view of the session is open in this window, out of the pane, and its process runs. Enter shows it at once. The footer adds `open in this window · enter shows it`, or `open here` when space is tight. |
 | `›` and the selection band | The selected row, while the list has the keyboard. |
 | `¹` to `⁹`, then `⁹⁺` | The clients attached elsewhere. The count leaves out this app's own client while its transport is open. |
 | `attaching` | The app attaches the session now. |
