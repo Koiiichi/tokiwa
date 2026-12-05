@@ -179,8 +179,8 @@ The footer is one line of controls for the current context, with a message at it
 
 | Context | Footer |
 | --- | --- |
-| A terminal has the keyboard | `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session; `switch` only with a second live view, and it leaves the line before a notice shortens) |
-| The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `switch` only with a second live view, and it leaves the line before a notice shortens) |
+| A terminal has the keyboard | `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
+| The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list is empty | `u refresh · t temp shell · ? shortcuts · q quit` |
 | Health | `↑↓ scroll · w sessions · ? shortcuts` (`↑↓ scroll` only when the view does not fit) |
 | Search | `↑↓ select · enter open · esc close`; for a prompt, `enter confirm · esc cancel` |
@@ -223,7 +223,7 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | `enter` | **Attach** the selected session, or bring its open view forward. |
 | `esc` | **Back to terminal**: give the keyboard back to the active view. |
 | `r` | **Reconnect**: close the transport, check the session identity and start a new transport. |
-| `d` | **Detach** the remote session. The view closes. The view used before it comes forward with the keyboard; when no view remains, the keyboard goes to the list on its row. On the view of a dropped connection, `d` closes the view. |
+| `d` | **Detach** the remote session. The view closes. From a terminal, the view used before it comes forward with the keyboard. When no live view remains, or when `d` was pressed in the list, the keyboard goes to the list on its row. On the view of a dropped connection, `d` closes the view. |
 | `p` | **Move to project**: the search asks for a name path such as `team/api`. |
 | `x` | **End session**: the row asks first. See [Ending a session](#ending-a-session). On a local shell, `x` closes it, and asks first only when a program runs in it. |
 

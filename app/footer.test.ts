@@ -156,3 +156,11 @@ test("a control that yields gives way before the message shortens", () => {
   const wide = fitFooter([extra, ...list], forms, width + 40, "key-first");
   expect(ids(wide)).toContain("switch");
 });
+
+test("a control that yields gives way before the other controls lose their keys", () => {
+  const extra = { ...hint("switch", "ctrl+k tab", "switch", 4, () => {}), yields: true };
+  const width = lineLength(list, true, "key-first");
+  const fit = fitFooter([extra, ...list], [], width, "key-first");
+  expect(fit.keys).toBe(true);
+  expect(ids(fit)).toEqual(ids({ hints: list }));
+});

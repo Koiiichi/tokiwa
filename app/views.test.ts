@@ -314,3 +314,62 @@ test("the footer shows switch only with two live views", async () => {
     await w.dispose();
   }
 });
+
+test("an 80-column footer keeps its key labels with a second view open", async () => {
+  const w = await workspace(80);
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    w.app.returnToTerminal();
+    w.app.footerNotice = undefined;
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("detach ctrl+k d");
+    w.app.focusSessions();
+    w.app.footerSignature = "";
+    w.app.drawFooter();
+    await w.t.renderOnce();
+    expect(w.footer()).toContain("enter attach");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a live view comes forward before an ended one", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    await w.attach("claude-test");
+    w.view("coder-lead").exited = true;
+    w.app.returnToTerminal();
+    await w.detached(w.view("claude-test"));
+    expect(w.front().name).toBe("web-lead");
+    expect(w.front().terminal.focused).toBe(true);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a view that opened while the person was elsewhere is reachable with the switch", async () => {
+  const w = await workspace(160);
+  try {
+    await w.attach("web-lead");
+    w.app.focusSessions();
+    w.app.listSelection = w.app.sessionRows().findIndex((r) => r.name === "coder-lead");
+    w.t.mockInput.pressEnter();
+    for (let i = 0; i < 50 && w.app.remotePending.size === 0; i++) await pause(5);
+    w.app.show("health");
+    for (let i = 0; i < 100 && w.app.remotePending.size; i++) await pause(20);
+    await pause();
+    w.app.leaveHealth();
+    await w.t.renderOnce();
+    const coder = w.app.shells.find((s) => s.name === "coder-lead");
+    expect(coder).toBeDefined();
+    expect(w.front().name).not.toBe("coder-lead");
+    expect(w.app.previousView()?.name).toBe("coder-lead");
+  } finally {
+    await w.dispose();
+  }
+});

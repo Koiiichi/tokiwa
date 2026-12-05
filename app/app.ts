@@ -549,10 +549,14 @@ export class App {
   }
   /** The views in the order of their last use in the pane, the most recent first. */
   recent: Shell[] = [];
-  /** The live view that was in the pane before the active one, in the order of `recent`. */
+  /**
+   * The live view that was in the pane before the active one, in the order of `recent`. A view
+   * that opened while the person was elsewhere was never in the pane; it follows the others.
+   */
   previousView(): Shell | undefined {
     const active = this.shells[this.active];
-    return this.recent.find((s) => s !== active && this.shells.includes(s) && !s.exited);
+    const live = (s: Shell) => s !== active && this.shells.includes(s) && !s.exited;
+    return this.recent.find(live) ?? this.shells.find(live);
   }
   events: object[] = [];
   disposed = false;
@@ -1689,9 +1693,14 @@ export class App {
     // the one in front takes its place.
     const partner = this.pair?.includes(shell) ? this.pair.find((s) => s !== shell) : undefined;
     if (partner) this.pair = undefined;
+    const kept = (s: Shell) => this.shells.includes(s);
     const next =
       focused === shell
-        ? (partner ?? this.recent.find((s) => this.shells.includes(s)) ?? this.shells[0])
+        ? (partner ??
+          this.recent.find((s) => kept(s) && !s.exited) ??
+          this.shells.find((s) => !s.exited) ??
+          this.recent.find(kept) ??
+          this.shells[0])
         : focused;
     this.active = Math.max(0, this.shells.indexOf(next));
     this.show("shell");
@@ -1714,7 +1723,8 @@ export class App {
       : (shell.remote?.name ?? shell.name);
     this.discardView(shell);
     if (notice) this.notify(notice);
-    if (front && !inList && this.shells[this.active]) {
+    // An ended view cannot take the keyboard: the list takes it, as with no view.
+    if (front && !inList && this.shells[this.active] && !this.shells[this.active].exited) {
       this.returnToTerminal();
     } else if (front) {
       this.focusSessions();

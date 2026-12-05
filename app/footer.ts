@@ -97,10 +97,15 @@ export function fitFooter(
   order: HintOrder,
   optional = false,
 ): ReturnType<typeof fitHints> & { form: number; takesLine: boolean } {
-  // A control that yields stays only while the whole message fits beside the controls.
-  if (forms.length && hints.some((h) => h.yields)) {
+  // A control that yields stays only while every other control keeps its place and its key, and
+  // the whole message fits beside them.
+  if (hints.some((h) => h.yields)) {
     const all = fitFooter(hints.map((h) => ({ ...h, yields: false })), forms, width, order, optional);
-    if (all.form === 0 && !all.takesLine) return all;
+    const whole =
+      all.keys &&
+      all.hints.length === hints.length &&
+      (!forms.length || (all.form === 0 && !all.takesLine));
+    if (whole) return all;
     hints = hints.filter((h) => !h.yields);
   }
   const base = fitHints(hints, width, order);
