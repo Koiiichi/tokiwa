@@ -1000,6 +1000,8 @@ export class App {
           const to = this.previousView();
           if (!to) return;
           this.confirmLeave(() => {
+            // The target can close while a question holds the switch.
+            if (!this.shells.includes(to) || to.exited) return;
             this.active = this.shells.indexOf(to);
             this.returnToTerminal();
           }, to);
@@ -1691,8 +1693,10 @@ export class App {
     this.recent = this.recent.filter((s) => s !== shell);
     // The other view of a pair stays in the pane; otherwise the view used most recently before
     // the one in front takes its place.
-    const partner = this.pair?.includes(shell) ? this.pair.find((s) => s !== shell) : undefined;
-    if (partner) this.pair = undefined;
+    const other = this.pair?.includes(shell) ? this.pair.find((s) => s !== shell) : undefined;
+    if (other) this.pair = undefined;
+    // An ended partner gives way to a live view.
+    const partner = other && !other.exited ? other : undefined;
     const kept = (s: Shell) => this.shells.includes(s);
     const next =
       focused === shell
@@ -1829,6 +1833,7 @@ export class App {
     // Closing the view closes only its local transport. Remote state remains owned by the backend.
     auxiliary.pane.destroyRecursively();
     this.shells = this.shells.filter((s) => s !== auxiliary);
+    this.recent = this.recent.filter((s) => s !== auxiliary);
     this.pair = undefined;
     this.active = Math.max(0, this.shells.indexOf(source));
     this.show("shell");

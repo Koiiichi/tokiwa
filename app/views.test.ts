@@ -373,3 +373,59 @@ test("a view that opened while the person was elsewhere is reachable with the sw
     await w.dispose();
   }
 });
+
+test("a closed split pane leaves the order of recent views", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    const [a, b] = [w.view("web-lead"), w.view("coder-lead")];
+    w.app.pair = [a, b];
+    w.app.closeAuxiliary(true);
+    expect(w.app.recent).not.toContain(b);
+    expect(w.app.recent).toContain(a);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a switch whose target closed while it waited for a question changes nothing", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    await w.attach("claude-test");
+    w.app.returnToTerminal();
+    // The question of a busy temp shell holds the switch.
+    let held = () => {};
+    w.app.confirmLeave = (run: () => void) => void (held = run);
+    w.app.runAction("switch-view");
+    const target = w.view("coder-lead");
+    w.app.discardView(target);
+    const front = w.front();
+    held();
+    expect(w.app.active).toBeGreaterThanOrEqual(0);
+    expect(w.front()).toBe(front);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a live view comes forward before an ended split partner", async () => {
+  const w = await workspace();
+  try {
+    await w.attach("web-lead");
+    await w.attach("coder-lead");
+    await w.attach("claude-test");
+    const [a, b] = [w.view("web-lead"), w.view("coder-lead")];
+    a.exited = true;
+    w.app.pair = [a, b];
+    w.app.active = w.app.shells.indexOf(b);
+    w.app.returnToTerminal();
+    await w.detached(b);
+    expect(w.front().name).toBe("claude-test");
+    expect(w.front().terminal.focused).toBe(true);
+  } finally {
+    await w.dispose();
+  }
+});
