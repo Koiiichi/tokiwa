@@ -544,6 +544,15 @@ export class App {
   }
   set active(value: number) {
     this.state.active = value;
+    const shell = this.shells[value];
+    if (shell) this.recent = [shell, ...this.recent.filter((s) => s !== shell)];
+  }
+  /** The views in the order of their last use in the pane, the most recent first. */
+  recent: Shell[] = [];
+  /** The live view that was in the pane before the active one, in the order of `recent`. */
+  previousView(): Shell | undefined {
+    const active = this.shells[this.active];
+    return this.recent.find((s) => s !== active && this.shells.includes(s) && !s.exited);
   }
   events: object[] = [];
   disposed = false;
@@ -1664,14 +1673,22 @@ export class App {
     shell.adapter.closeTransport();
     shell.pane.destroyRecursively();
     this.shells = this.shells.filter((s) => s !== shell);
-    if (this.pair?.includes(shell)) this.pair = undefined;
-    this.active = Math.max(
-      0,
-      this.shells.indexOf(focused === shell ? this.shells[0] : focused),
-    );
+    this.recent = this.recent.filter((s) => s !== shell);
+    // The other view of a pair stays in the pane; otherwise the view used most recently before
+    // the one in front takes its place.
+    const partner = this.pair?.includes(shell) ? this.pair.find((s) => s !== shell) : undefined;
+    if (partner) this.pair = undefined;
+    const next =
+      focused === shell
+        ? (partner ?? this.recent.find((s) => this.shells.includes(s)) ?? this.shells[0])
+        : focused;
+    this.active = Math.max(0, this.shells.indexOf(next));
     this.show("shell");
   }
-  /** Close the view of a transport that ended, and return to the list from it. */
+  /**
+   * Close the view of a transport that ended. When it was in front, the view that comes forward
+   * keeps the keyboard; the list takes it when no view remains, or when it had it already.
+   */
   closeEndedView(shell: Shell, notice?: string) {
     const front =
       this.shells[this.active] === shell &&
@@ -1680,12 +1697,15 @@ export class App {
       !this.sheetOpen;
     // A transport ends some seconds after a detach. A person who is in the list by then keeps
     // their row; the keyboard moves to the row of this view only from its terminal.
-    const row = this.listFocused
+    const inList = this.listFocused;
+    const row = inList
       ? this.sessionRows()[this.listSelection]?.name
       : (shell.remote?.name ?? shell.name);
     this.discardView(shell);
     if (notice) this.notify(notice);
-    if (front) {
+    if (front && !inList && this.shells[this.active]) {
+      this.returnToTerminal();
+    } else if (front) {
       this.focusSessions();
       const index = this.sessionRows().findIndex((r) => r.name === row);
       if (index >= 0) this.listSelection = index;
@@ -3912,7 +3932,10 @@ export class App {
     const shell = this.shells[this.active];
     return !!shell?.remote && !shell.exited;
   }
-  /** Detach the remote session in the pane. Its process ends, and the keyboard goes to the list. */
+  /**
+   * Detach the remote session in the pane. Its process ends; the view used before it comes forward
+   * with the keyboard, or the list takes the keyboard when no view remains.
+   */
   detachPane() {
     if (this.remoteInPane()) this.detach(this.shells[this.active]);
   }
