@@ -304,6 +304,18 @@ class TokiwaState(unittest.TestCase):
         self.record("note", stdin=fixture("codex-pre-tool-use"))
         self.assertEqual(self.option("@tokiwa_agent"), before)
 
+    def test_a_tool_call_of_an_idle_agent_starts_working(self):
+        # A turn that a peer message starts fires no prompt hook: the first tool call proves the turn.
+        self.record("idle", stdin=fixture("claude-pre-tool-use-bash"))
+        self.record("note", stdin=fixture("claude-pre-tool-use-bash"))
+        self.assertTrue(self.option("@tokiwa_agent").startswith("working:"))
+
+    def test_a_tool_call_keeps_a_waiting_agent_waiting(self):
+        self.record("waiting", "--kind", "question", stdin=fixture("claude-elicitation-form"))
+        before = self.option("@tokiwa_agent")
+        self.record("note", stdin=fixture("claude-pre-tool-use-bash"))
+        self.assertEqual(self.option("@tokiwa_agent"), before)
+
     def test_a_repeated_state_keeps_its_first_time(self):
         self.record("working", stdin=fixture("claude-pre-tool-use-bash"))
         self.tm("set-option", "-t", "=worker-a:", "@tokiwa_agent", "working:100")

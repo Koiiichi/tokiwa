@@ -9,7 +9,7 @@ Every error ends in exit status 0. The hook settings decide which event means wh
 command only records it. The hook event arrives as JSON on stdin.
 
 Options that it sets on the session:
-  @tokiwa_agent             STATE:EPOCH. The time is when the state began. `note` never changes it.
+  @tokiwa_agent             STATE:EPOCH. The time is when the state began. `note` changes only `idle`, to `working`.
   @tokiwa_agent_turn        The number of turns, counted by --turn.
   @tokiwa_agent_transcript  The transcript path from the event.
   @tokiwa_agent_session     The session id of the agent from the event.
@@ -231,6 +231,12 @@ def record(argv):
         tmux("set-option", "-qu", "-t", pane, "@tokiwa_agent")
     elif state != "note":
         begin(pane, state)
+    else:
+        # A turn that a message from another session starts fires no prompt hook. A tool call proves the turn.
+        # The check and the write are one tmux command, so a `waiting` that a question hook of the same event
+        # records at the same time is never overwritten.
+        tmux("if-shell", "-F", "-t", pane, "#{m:idle:*,#{@tokiwa_agent}}",
+             f"set-option -q -t {pane} @tokiwa_agent working:{int(time.time())}")
     if "--turn" in flags:
         turn = option(pane, "@tokiwa_agent_turn")
         put("@tokiwa_agent_turn", str(int(turn) + 1 if digits(turn) else 1))

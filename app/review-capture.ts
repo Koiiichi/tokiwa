@@ -84,6 +84,12 @@ export async function captureScene(
       await app.attachRemote("web-lead", ref("web-lead").identity);
       const shell = app.shells[1];
       await until(() => shell.lastOutput > 0);
+      // Each attach reads the list again, and this fixture does not change between reads. Read the
+      // two fixed snapshots once more, so the rows show the output between them as at the start.
+      await app.refreshSessions();
+      reads.push(landingPrevious, landingSessions);
+      await app.refreshSessions();
+      await app.refreshSessions();
       await t.renderOnce();
       // The session in the pane shows output.
       shell.lastOutput = Date.now();

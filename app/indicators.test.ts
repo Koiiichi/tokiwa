@@ -676,3 +676,55 @@ test("the terminal tab names the session in the pane, and says tokiwa with none"
     await w.dispose();
   }
 });
+
+test("a bell from before a new turn does not make a working agent need you", async () => {
+  const w = await workspace();
+  const working = (state: string): SessionRef[] =>
+    withBell("coder-lead", true).map((s) =>
+      s.name === "coder-lead" ? { ...s, agent: { state, at: 1767000100 } } : s,
+    );
+  try {
+    w.snapshot.current = working("working");
+    await w.app.refreshSessions();
+    await w.t.renderOnce();
+    expect(w.row("coder-lead")).not.toContain("needs you");
+    expect(w.row("coder-lead")).toContain("working");
+    // The turn ends: the bell counts again.
+    w.snapshot.current = working("idle");
+    await w.app.refreshSessions();
+    await w.t.renderOnce();
+    expect(w.row("coder-lead")).toMatch(/◈ coder-lead +needs you/);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("after an attach, the row shows the agent's current word", async () => {
+  const w = await workspace();
+  try {
+    // The agent started a turn after the last read.
+    w.snapshot.current = landingSessions.map((s) =>
+      s.name === "web-lead" ? { ...s, agent: { state: "working", at: 1767000200 } } : s,
+    );
+    await w.attach("web-lead");
+    for (let i = 0; i < 50 && !w.row("web-lead").includes("working"); i++) await pause(10);
+    await w.t.renderOnce();
+    expect(w.row("web-lead")).toContain("working");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a frozen agent that reported working does not hide its bell", async () => {
+  const w = await workspace();
+  try {
+    w.snapshot.current = withBell("coder-lead", true).map((s) =>
+      s.name === "coder-lead" ? { ...s, frozen: true, agent: { state: "working", at: 1767000100 } } : s,
+    );
+    await w.app.refreshSessions();
+    await w.t.renderOnce();
+    expect(w.row("coder-lead")).toContain("needs you");
+  } finally {
+    await w.dispose();
+  }
+});

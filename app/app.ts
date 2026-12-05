@@ -3414,6 +3414,8 @@ export class App {
         pid: adapter.child.pid,
       });
       this.actionSucceeded(`attach ${name}`);
+      // The row's words come from the session list: read it now, so the agent's word is current.
+      void this.refreshSessions();
       if (withChild && !reconnect) opened = shell;
     } catch (e) {
       this.record("remote-error", { name, error: String(e) });
@@ -4489,7 +4491,13 @@ export class App {
   needsYou(row: SessionRow) {
     const ref = row.ref;
     if (!ref) return false;
-    const bell = !!ref.bell && this.acknowledged.get(ref.name) !== ref.identity;
+    // tmux keeps a bell until a client views the window, and gives it no time. An agent that
+    // reports a turn in progress moved on from it: the bell counts again when the turn ends.
+    const bell =
+      !!ref.bell &&
+      this.acknowledged.get(ref.name) !== ref.identity &&
+      // A frozen agent keeps its last report, so `working` there proves no turn.
+      !(ref.agent?.state === "working" && !ref.frozen);
     const asked =
       !!ref.attention && this.attentionSeen.get(ref.name) !== ref.attention;
     // An agent that waits on a question or an approval needs you until it moves on.
