@@ -557,3 +557,28 @@ test("the row marks: a faint hairline out of the pane, a neutral bar in the pane
     await w.dispose();
   }
 });
+
+test("a blank line parts an open project's title from its first row", async () => {
+  const w = await workspace();
+  try {
+    w.app.drawSessions();
+    await w.t.renderOnce();
+    const lines = w.lines();
+    const title = lines.findIndex((l) => /^\s+service-a-wt\/fix-pr\b/.test(l.slice(0, 44)));
+    expect(title).toBeGreaterThanOrEqual(0);
+    expect(lines[title + 1].slice(0, 30).trim()).toBe("");
+    expect(lines[title + 2]).toMatch(/[◆◇◈○·] \w/);
+    // A closed project has no rows under it, so no blank line follows its title for them.
+    const first = w.app.sessionTree().find((e) => e.kind === "project" && e.depth === 0);
+    w.app.collapsed.add(first?.kind === "project" ? first.path : "");
+    w.app.drawSessions();
+    await w.t.renderOnce();
+    const closed = w.lines();
+    const t2 = closed.findIndex((l) => l.includes("▸ service-a-wt/fix-pr") || /▸ \S/.test(l.slice(0, 44)));
+    // The line after a closed title is the gap before the next project, then that title.
+    expect(closed[t2 + 1].slice(0, 30).trim()).toBe("");
+    expect(closed[t2 + 2].slice(0, 30).trim()).not.toBe("");
+  } finally {
+    await w.dispose();
+  }
+});

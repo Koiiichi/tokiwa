@@ -128,7 +128,7 @@ The session list is a tree of projects. The app reads the session snapshot throu
 | Temp shells | After the local shells, under `temp`: the [temp shells](#temp-shells) of this computer and of the host, with `local` or `host` after the name. |
 | `+ new project` | After the last project. A click asks for the name of a new project. |
 
-Top-level projects follow the order that you set by drag, then sort by name. A blank line separates top-level projects, and a blank line above the first one takes a dragged project as the first. A session dropped on a project title, or on any session row of a project, moves into that project. Inside a project, sessions sort by name, and subprojects follow the sessions.
+Top-level projects follow the order that you set by drag, then sort by name. A blank line separates top-level projects, and a blank line above the first one takes a dragged project as the first. A blank line also parts a project title from its first session row, so the mark in the bar column never touches the title; a session dropped on it moves into that project. A subproject title follows its parent title at once. A session dropped on a project title, or on any session row of a project, moves into that project. Inside a project, sessions sort by name, and subprojects follow the sessions.
 
 | Mark | Meaning |
 | --- | --- |

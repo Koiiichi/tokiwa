@@ -4745,6 +4745,17 @@ export class App {
             );
           });
         }
+        // A blank line parts a title from its first session row, so the mark in the bar column
+        // does not touch the title. A subproject title below has no mark and needs none. A drop on it goes to the project, as on its title.
+        const next = tree[g + 1];
+        if (next?.kind === "session")
+          this.box(this.sessionScroll, `title-gap-${g}`, {
+            height: 1,
+            flexShrink: 0,
+            onMouseDrop: (event: MouseEvent) => {
+              if (entry.path) void this.dropOn(entry.path, event);
+            },
+          });
         return;
       }
       const row = entry.item;
