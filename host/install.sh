@@ -220,6 +220,15 @@ PY
  run loginctl enable-linger cloud-containers
 fi
 
+# Each tokiwa call from the Mac is one Run Command, and agent wait holds its worker for up to 20 seconds.
+# The agent's default of 5 workers queues the calls of a few busy sessions. The agent applies this file
+# over its defaults. An existing file stays, so an edit by the owner stays. The installer never restarts
+# the agent: it may run the installer itself.
+if [[ ! -e $check/etc/amazon/ssm/amazon-ssm-agent.json ]]; then
+ place_once 0644 ssm-agent.json /etc/amazon/ssm/amazon-ssm-agent.json
+ say 'The SSM agent reads its new settings at its next start.'
+fi
+
 # needrestart runs after each package change, also an automatic update.
 place 0644 needrestart.conf /etc/needrestart/conf.d/tokiwa.conf
 

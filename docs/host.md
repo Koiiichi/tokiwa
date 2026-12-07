@@ -108,6 +108,7 @@ systemctl start cloud-workbench.service
 | `dockerd-rootless.sh` | `/opt/agent-platform/rootless/dockerd-rootless.sh` | 0755 | Starts `dockerd` inside RootlessKit. |
 | `workbench-health.py` | `/opt/agent-platform/rootless/workbench-health.py` | 0644 | Reads host and workbench metrics for `tokiwa health` (see [Health](health.md)). |
 | `daemon.json` | `/opt/agent-platform/rootless/daemon.json` | 0644 | The configuration of the rootless engine. |
+| `ssm-agent.json` | `/etc/amazon/ssm/amazon-ssm-agent.json` | 0644 | Gives the SSM agent 20 Run Command workers in place of its default of 5. Each `tokiwa` call from the Mac is one Run Command, and `agent wait` keeps its worker for up to 20 seconds, so with 5 workers the calls of a few busy sessions wait in a queue, and a call that waits for more than its polls fails with `The workbench check returned Pending.` The agent applies the file over its defaults. The installer copies it only when no file exists, and never restarts the agent: the new limit applies at the agent's next start. |
 | `needrestart.conf` | `/etc/needrestart/conf.d/tokiwa.conf` | 0644 | Stops `needrestart` restarting `cloud-workbench.service`. Ubuntu runs `needrestart` after each package change, also an automatic update, and a restart of the service ends every session. |
 | `rootless-metadata.nft` | `/opt/agent-platform/rootless/rootless-metadata.nft` | 0644 | Blocks the instance metadata addresses for the engine user. `/etc/nftables.conf` includes it. |
 | `units/cloud-workbench.service` | `/etc/systemd/system/cloud-workbench.service` | 0644 | The service of the tmux server. |
@@ -144,7 +145,7 @@ sudo bash install.sh --with-docker  # the core and the rootless Docker engine
 
 | Part | What it installs |
 | --- | --- |
-| Core | `tmux`, `python3`, `acl`, `nftables` and `openssl`; the user `agent-workspace` (UID 2100); the folders under `/srv/development`; the helpers and the command runner in `/opt/agent-platform/rootless`; an empty command list when none exists; the run log and run folders; `agent.slice`, `agent-sessions.slice` and `cloud-workbench.service`; the `cloud_workspace` firewall table, which keeps sessions away from the instance metadata service. It enables the service and starts it when it is not running. |
+| Core | `tmux`, `python3`, `acl`, `nftables` and `openssl`; the user `agent-workspace` (UID 2100); the folders under `/srv/development`; the helpers and the command runner in `/opt/agent-platform/rootless`; an empty command list when none exists; the run log and run folders; `agent.slice`, `agent-sessions.slice` and `cloud-workbench.service`; the `cloud_workspace` firewall table, which keeps sessions away from the instance metadata service; and, when none exists, an SSM agent configuration with 20 Run Command workers. It enables the service and starts it when it is not running. |
 | `--with-docker` | `docker.io`, `docker-buildx`, `docker-compose-v2`, `rootlesskit`, `slirp4netns` and `uidmap`; the user `cloud-containers` (UID 2200) with the subordinate IDs 1048576–1114111; a 24 GiB ext4 image for the engine, mounted at boot; the engine's user unit, slices and drop-ins; the `rootless_workspace` firewall table; and `cloud-workbench.service.d/docker.conf`, which gives sessions the engine's socket. It needs 28 GiB free in `/srv/development/cache`. |
 
 Each step reads the host first and changes only what is missing, so a second run changes nothing. A folder that exists keeps its owner and mode; the installer reports a difference. It stops before any change when the host is not Ubuntu, when systemd does not run, when cgroup v2 is missing, or when `agent-workspace` or `cloud-containers` exists with another UID.
@@ -153,7 +154,7 @@ The installer never restarts `cloud-workbench.service`, because a restart ends e
 
 For the same reason, the installer never restarts the Docker engine, because a restart stops every container. When the engine's user manager is running, the installer reloads its units, so that changed engine settings take effect at the engine's next start. The installer says so.
 
-After the install, set the instance in `~/.config/tokiwa/host.env` on the Mac; see [Configuration](configuration.md#host-settings). The host needs the AWS Systems Manager agent and an instance role that allows Session Manager; the installer does not set them up.
+After the install, set the instance in `~/.config/tokiwa/host.env` on the Mac; see [Configuration](configuration.md#host-settings). The host needs the AWS Systems Manager agent and an instance role that allows Session Manager; the installer does not set them up. It only sets the agent's number of Run Command workers, as above.
 
 ## The rootless Docker engine
 

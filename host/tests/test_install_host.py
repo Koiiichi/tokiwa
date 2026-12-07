@@ -1,4 +1,5 @@
 """Check install.sh in --dry-run with stand-in system commands: a fresh host and an installed one."""
+import json
 import os
 import subprocess
 import tempfile
@@ -82,6 +83,21 @@ class HostInstall(unittest.TestCase):
         out = self.install().stdout
         self.assertNotIn('commands.json', out)
         self.assertIn('tokiwa-run.py', out)
+
+    def test_the_ssm_agent_gets_twenty_command_workers(self):
+        config = json.loads((ROOT / 'ssm-agent.json').read_text())
+        self.assertEqual(config, {'Mds': {'CommandWorkersLimit': 20}})
+        out = self.install().stdout
+        self.assertIn('would run: install -D -m 0644 ssm-agent.json /etc/amazon/ssm/amazon-ssm-agent.json', out)
+        self.assertIn('The SSM agent reads its new settings at its next start', out)
+
+    def test_an_existing_ssm_agent_config_is_never_replaced(self):
+        config = Path(self.temp.name) / 'check/etc/amazon/ssm/amazon-ssm-agent.json'
+        config.parent.mkdir(parents=True)
+        config.write_text('{"Mds": {"CommandWorkersLimit": 8}}\n')
+        out = self.install().stdout
+        self.assertNotIn('ssm-agent.json', out)
+        self.assertNotIn('The SSM agent reads', out)
 
     def test_installer_places_tokiwa_input(self):
         out = self.install().stdout
