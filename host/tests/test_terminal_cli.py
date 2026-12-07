@@ -45,6 +45,12 @@ case "$*" in
  *s3\ cp\ s3://*) [ -z "${TEST_DOWNLOAD_FAIL:-}" ] || exit 1; for target; do :; done; [ "$target" != --only-show-errors ] || target=$(printf '%s\n' "$@" | tail -2 | head -1); cp "$HOME/remote-fixture" "$target" ;;
  *s3api\ head-object*) echo "${TEST_VERSION-v123}" ;;
  *send-command*)
+  printf '%s %s\\n' "${AWS_MAX_ATTEMPTS:-unset}" "$(grep -oE -- '--comment [^ ]+' <<< "$*")" >> "$HOME/sends"
+  # TEST_SEND_TIMEOUTS: the number of first sends that time out before the answer arrives.
+  count=$(( $(cat "$HOME/send-count" 2>/dev/null || echo 0) + 1 )); echo "$count" > "$HOME/send-count"
+  if (( count <= ${TEST_SEND_TIMEOUTS:-0} )); then
+   echo "${TEST_SEND_ERROR:-Read timeout on endpoint URL: \"https://ssm.us-east-1.amazonaws.com/\"}" >&2; exit 255
+  fi
   if [ -n "${TEST_SEND_FAIL:-}" ] && [[ $* == *paste-image* ]]; then
    echo 'Error when retrieving token from sso: Token has expired and refresh failed' >&2; exit 255
   fi
@@ -106,6 +112,11 @@ case "$*" in
   else
    echo 'Workbench server ready.'
   fi ;;
+ *list-commands*)
+  printf '%s\\n' "${AWS_MAX_ATTEMPTS:-unset}" >> "$HOME/lookups"
+  [ -z "${TEST_LIST_FAIL:-}" ] || { echo 'An error occurred (AccessDeniedException) when calling the ListCommands operation' >&2; exit 254; }
+  # The CLI applies --query to each page, so a paged read prints one line for each page.
+  printf '%s\\n' None "${TEST_LISTED_ID:-None}" None ;;
  *get-command-invocation*StandardErrorContent*)
   printf '%s\n' "${TEST_STDERR:-Workbench unavailable.}"
   # The SSM agent adds this line after a script that exits non-zero.
@@ -902,6 +913,69 @@ esac
                      ('release', 'lead', '1:$2:3', '--replace'), ('release', 'bad name', '1:$2:3')]:
             self.assertNotEqual(self.run_cli(*args).returncode, 0, args)
         self.assertFalse((self.home / 'calls').exists())
+
+    def sends(self):
+        return (self.home / 'sends').read_text().splitlines()
+
+    def test_a_send_has_a_comment_and_no_cli_retries(self):
+        result = self.run_cli('end', 'lead', '1:$2:3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [send] = self.sends()
+        self.assertRegex(send, r'^1 --comment tokiwa-[0-9a-f]{32}$')
+
+    def test_a_timed_out_send_that_reached_aws_is_not_sent_again(self):
+        self.env.update(TEST_SEND_TIMEOUTS='1', TEST_LISTED_ID='test-command')
+        result = self.run_cli('end', 'lead', '1:$2:3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [send] = self.sends()
+        comment = send.split()[-1]
+        lookups = [c for c in (self.home / 'calls').read_text().splitlines() if 'list-commands' in c]
+        self.assertTrue(lookups)
+        self.assertTrue(all(comment in c and 'InvokedAfter' in c and '--max-items' in c for c in lookups), lookups)
+        self.assertFalse(any('--instance-id' in c for c in lookups), lookups)
+        # The app stops a launcher call after 90 seconds, so a lookup gets no CLI retries either.
+        self.assertEqual(set((self.home / 'lookups').read_text().split()), {'1'})
+        polls = [c for c in (self.home / 'calls').read_text().splitlines() if 'get-command-invocation' in c]
+        self.assertTrue(polls)
+        self.assertTrue(all('--command-id test-command --instance-id' in c for c in polls), polls)
+
+    def test_a_send_that_did_not_reach_aws_is_sent_again_with_the_same_comment(self):
+        for error in ('Could not connect to the endpoint URL: "https://ssm.us-east-1.amazonaws.com/"',
+                      'Connect timeout on endpoint URL: "https://ssm.us-east-1.amazonaws.com/"',
+                      'An error occurred (ThrottlingException) when calling the SendCommand operation: Rate exceeded'):
+            with self.subTest(error=error):
+                for name in ('sends', 'send-count', 'calls'):
+                    (self.home / name).unlink(missing_ok=True)
+                self.env.update(TEST_SEND_TIMEOUTS='1', TEST_SEND_ERROR=error)
+                result = self.run_cli('end', 'lead', '1:$2:3')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                sends = self.sends()
+                self.assertEqual(len(sends), 2, sends)
+                self.assertEqual(sends[0], sends[1])
+
+    def test_an_unclear_send_is_never_sent_again(self):
+        # A read timeout or a closed connection can come after AWS started the command.
+        for error, listing in (('Read timeout on endpoint URL: "https://ssm.us-east-1.amazonaws.com/"', {}),
+                               ('Connection was closed before we received a valid response from endpoint URL', {}),
+                               ('Read timeout on endpoint URL: "https://ssm.us-east-1.amazonaws.com/"', {'TEST_LIST_FAIL': '1'}),
+                               ('An error occurred (504) when calling the SendCommand operation: Gateway Timeout', {}),
+                               ('An error occurred (InternalServerError) when calling the SendCommand operation', {})):
+            with self.subTest(error=error, listing=listing):
+                for name in ('sends', 'send-count', 'calls'):
+                    (self.home / name).unlink(missing_ok=True)
+                self.env.pop('TEST_LIST_FAIL', None)
+                self.env.update(TEST_SEND_TIMEOUTS='1', TEST_SEND_ERROR=error, **listing)
+                result = self.run_cli('end', 'lead', '1:$2:3')
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(len(self.sends()), 1)
+                self.assertIn('The call may have reached the host. Check the state of the session before you retry.', result.stderr)
+
+    def test_a_send_that_keeps_failing_stops_after_three_tries(self):
+        self.env.update(TEST_SEND_TIMEOUTS='9', TEST_SEND_ERROR='Could not connect to the endpoint URL: "https://ssm.us-east-1.amazonaws.com/"')
+        result = self.run_cli('end', 'lead', '1:$2:3')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len(self.sends()), 3)
+        self.assertIn('The host check could not be submitted.', result.stderr)
 
     def test_end_is_the_documented_form_of_end_confirmed(self):
         result = self.run_cli('end', 'lead', '1:$2:3')
