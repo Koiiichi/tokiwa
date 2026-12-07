@@ -73,6 +73,8 @@ The launcher polls `get-command-invocation` one second apart, up to 15 times, an
 | `run-status` | Any other than `Success` | `The run-status call returned <status>. Nothing was changed.` |
 | `agent wait` | Any other than `Success`, on any of its repeated calls | `The wait call returned <status>. Nothing was changed.` |
 
+The SSM agent runs a limited number of Run Command calls at the same time and queues the others. Its default is 5; the host installer sets 20 (see [the installed files](host.md#files-that-the-host-installer-installs)). A queued call counts its polls while it waits, so many parallel calls, or several `agent wait` calls, can fail with `The workbench check returned Pending.` when the host has too few workers.
+
 On the host, each command runs as `sudo -n runuser -u agent-workspace -- env TOKIWA_QUIET=1 /opt/agent-platform/rootless/terminal-session.sh <mode> …`. Except for `health`, the command first checks `systemctl is-active` for `cloud-workbench.service`; Run Command calls also check `user@2200.service`.
 
 ## Host service
