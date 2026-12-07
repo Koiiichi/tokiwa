@@ -132,6 +132,12 @@ export const KEYMAP: Binding[] = [
     label: "Switch view",
   },
   {
+    id: "quick-sign-in",
+    group: "Terminal",
+    key: "ctrl+k l",
+    label: "Sign in to AWS",
+  },
+  {
     id: "quick-shortcuts",
     group: "Terminal",
     key: "ctrl+k ?",
@@ -179,6 +185,8 @@ export const QUICK_KEYS = [
   { key: "w", id: "sessions", label: "sessions" },
   // Tab is no search text, so the switch takes no letter from the search.
   { key: "tab", id: "switch-view", label: "switch view" },
+  // Only while the sign-in has expired; otherwise l starts a search.
+  { key: "l", id: "sign-in", label: "sign in" },
   { key: "?", id: "shortcuts", label: "shortcuts" },
 ] as const;
 export type QuickKey = (typeof QUICK_KEYS)[number];

@@ -90,7 +90,10 @@ test("a failed read shows one band under the header, with the cause and its key,
     const lines = frame.split("\n");
     // The header, its rule, then the band.
     expect(lines[2]).toContain("▲ AWS sign-in expired");
-    expect(lines[2]).toContain("l sign in · e details");
+    expect(lines[2].trimEnd().endsWith("e details")).toBe(true);
+    // The sign-in key is a footer key only.
+    expect(lines[2]).not.toContain("l sign in");
+    expect(lines.at(-2)! + lines.at(-1)!).toContain("l sign in");
     expect(frame).not.toContain("getcwd");
     expect(frame).not.toContain("Tokiwa: AWS authentication failed");
     expect(frame).not.toContain("Last read failed");
@@ -158,7 +161,8 @@ test("another failure names its first meaningful line at the top of the list and
     // The split list is narrow: the title wraps and the keys take the next line.
     expect(frame).toContain("▲ Sessions read failed: ssh:");
     expect(frame).toContain("unexpected reply");
-    expect(frame).toContain("u retry · e details");
+    expect(frame).toContain("e details");
+    expect(frame).not.toContain("u retry · e details");
     // A component failure never changes the header.
     expect(headerLine(frame)).not.toContain("offline");
     // The sign-in key does nothing when the sign-in is not the cause.
@@ -263,6 +267,35 @@ test("the details name the AWS profile and the sign-in command", async () => {
   } finally {
     if (before === undefined) delete process.env.TOKIWA_HOST_CONFIG;
     else process.env.TOKIWA_HOST_CONFIG = before;
+    rmSync(folder, { recursive: true, force: true });
+    await close(t, app);
+  }
+});
+
+test("the details of a profile without SSO name its credentials, not an SSO sign-in", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "tokiwa-profile-"));
+  const settings = join(folder, "host.env");
+  const aws = join(folder, "config");
+  writeFileSync(settings, "instance=i-0123456789abcdef0\nprofile=key-profile\nregion=us-east-1\n");
+  writeFileSync(aws, "[profile other]\nsso_session = org\n\n[profile key-profile]\ncredential_process = /usr/local/bin/key\nregion = us-east-1\n");
+  const before = [process.env.TOKIWA_HOST_CONFIG, process.env.AWS_CONFIG_FILE];
+  process.env.TOKIWA_HOST_CONFIG = settings;
+  process.env.AWS_CONFIG_FILE = aws;
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = launcherFailure(AUTH_TEXT, "auth");
+    await app.refreshSessions();
+    app.toggleDetails();
+    await pause();
+    await t.renderOnce();
+    const frame = t.captureCharFrame();
+    expect(frame).toContain("Recovery      key-profile does not use SSO: check its credentials");
+    expect(frame).not.toContain("aws sso login --profile key-profile");
+  } finally {
+    for (const [name, value] of [["TOKIWA_HOST_CONFIG", before[0]], ["AWS_CONFIG_FILE", before[1]]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     rmSync(folder, { recursive: true, force: true });
     await close(t, app);
   }
@@ -391,7 +424,8 @@ test("a failed read shows a two-row band with the age of the last good read", as
     const frame = t.captureCharFrame();
     const lines = frame.split("\n");
     expect(lines[2]).toContain("▲ AWS sign-in expired");
-    expect(lines[2].trimEnd().endsWith("l sign in · e details")).toBe(true);
+    expect(lines[2].trimEnd().endsWith("e details")).toBe(true);
+    expect(lines[2]).not.toContain("l sign in");
     expect(lines[3].trim()).toBe(
       "Live status unavailable. Last synced Nov 13 21:20 · 41h ago.",
     );
@@ -429,7 +463,8 @@ test("a component failure leaves the header connected and shows no band", async 
     expect(first.trimStart()).toStartWith(
       "▲ Health read failed: the health response is invalid",
     );
-    expect(first.trimEnd().endsWith("u retry · e details")).toBe(true);
+    expect(first.trimEnd().endsWith("e details")).toBe(true);
+    expect(first).not.toContain("u retry");
     expect(headerLine(lines.join("\n"))).toContain("● EC2");
     expect(lines.at(-2)! + lines.at(-1)!).toContain("u retry · ");
   } finally {
@@ -759,7 +794,7 @@ test("an empty list does not repeat a recovery path that another line names", as
   );
   try {
     const frame = component.t.captureCharFrame();
-    expect(frame).toContain("u retry · e details");
+    expect(frame).toContain("e details");
     expect(frame).toContain("No sessions read");
     expect(frame).not.toContain("u reads them again");
   } finally {
@@ -1021,7 +1056,7 @@ test("the focus strip draws the needs-you glyph amber while live and dim when st
   }
 });
 
-test("a click on the retry hint of the band reads again", async () => {
+test("the band offers no retry key, and a click on the footer's retry reads again", async () => {
   const { t, app, state } = await open(undefined);
   try {
     state.error = (args) =>
@@ -1029,8 +1064,9 @@ test("a click on the retry hint of the band reads again", async () => {
     await app.refreshSessions();
     await t.renderOnce();
     const rows = t.captureCharFrame().split("\n");
-    const y = rows.findIndex((row) => row.includes("▲") && row.includes("u retry"));
-    expect(y).toBeGreaterThanOrEqual(0);
+    expect(rows.some((row) => row.includes("▲") && row.includes("u retry"))).toBe(false);
+    const y = rows.findLastIndex((row) => row.includes("u retry"));
+    expect(y).toBeGreaterThan(rows.length - 4);
     const before = state.commands.length;
     await t.mockMouse.click(rows[y].indexOf("u retry") + 2, y);
     await until(() => state.commands.length > before);

@@ -33,12 +33,13 @@ async function close(t: { dispose(): Promise<void> | void }, app: App) {
   await Promise.all(children);
 }
 
-test("an expired sign-in offers the sign-in key in the band, the list, the pane and the footer", async () => {
+test("an expired sign-in offers the sign-in key in the list, the pane and the footer, not in the band", async () => {
   const { t, app } = await open(EXPIRED);
   try {
     const frame = t.captureCharFrame();
     expect(frame).toContain("▲ AWS sign-in expired");
-    expect(frame).toContain("l sign in · e details");
+    expect(frame).not.toContain("l sign in · e details");
+    expect(frame.split("\n").filter((l) => l.trim()).at(-1)!).toContain("l sign in");
     expect(frame).toContain("l signs in");
     expect(frame).toContain("l signs in · t opens a temp shell");
     expect(frame).not.toContain("Sessions not available");
@@ -89,7 +90,7 @@ test("a failed sign-in keeps its view, and the key starts it again", async () =>
     await t.renderOnce();
     expect(t.captureCharFrame()).toContain("denied");
     expect(t.captureCharFrame()).toContain("▲ AWS sign-in expired");
-    expect(t.captureCharFrame()).toContain("l sign in · e details");
+    expect(t.captureCharFrame()).toContain("e details");
     const first = app.shells[0];
     await t.mockInput.typeText("l");
     await pause();
@@ -220,7 +221,7 @@ function cell(frame: string, text: string) {
   return { x: rows[y].indexOf(text), y };
 }
 
-test("a click on the sign-in hint of the band signs in while a terminal view has the focus", async () => {
+test("while a terminal view has the focus, the footer offers ctrl+k l, and a click on it signs in", async () => {
   const { t, app } = await open(EXPIRED, "sleep 0.3");
   try {
     app.startShell("shell-0");
@@ -228,8 +229,29 @@ test("a click on the sign-in hint of the band signs in while a terminal view has
     await pause();
     await t.renderOnce();
     expect(app.shells[0].terminal.focused).toBe(true);
-    const at = cell(t.captureCharFrame(), "l sign in · e details");
+    const frame = t.captureCharFrame();
+    expect(frame.split("\n")[2]).not.toContain("sign in");
+    // A focused terminal's footer names the label first.
+    const at = cell(frame, "sign in ctrl+k l");
+    expect(at.y).toBeGreaterThan(frame.split("\n").length - 4);
     await t.mockMouse.click(at.x + 2, at.y);
+    await pause();
+    expect(app.shells.map((s) => s.name)).toContain("aws-sign-in");
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("ctrl+k then l signs in while the sign-in has expired", async () => {
+  const { t, app } = await open(EXPIRED, "sleep 0.3");
+  try {
+    app.startShell("shell-0");
+    app.focusPaneOf("shell-0");
+    await pause();
+    await t.renderOnce();
+    t.mockInput.pressKey("k", { ctrl: true });
+    await pause();
+    await t.mockInput.typeText("l");
     await pause();
     expect(app.shells.map((s) => s.name)).toContain("aws-sign-in");
   } finally {
@@ -247,21 +269,6 @@ test("a click on the details hint of the band opens the details and does not sig
     await t.renderOnce();
     expect(app.detailsOpen).toBe(true);
     expect(app.shells).toHaveLength(0);
-  } finally {
-    await close(t, app);
-  }
-});
-
-test("a click on the sign-in hint closes the shortcuts sheet, so the sign-in view shows", async () => {
-  const { t, app } = await open(EXPIRED, "sleep 0.3");
-  try {
-    app.openSheet();
-    await t.renderOnce();
-    const at = cell(t.captureCharFrame(), "l sign in · e details");
-    await t.mockMouse.click(at.x + 2, at.y);
-    await pause();
-    expect(app.sheetOpen).toBe(false);
-    expect(app.shells.map((s) => s.name)).toContain("aws-sign-in");
   } finally {
     await close(t, app);
   }

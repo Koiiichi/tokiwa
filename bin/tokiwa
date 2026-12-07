@@ -528,8 +528,15 @@ sso_login() {
  printf 'Tokiwa · the sign-in opens with TOKIWA_SIGN_IN_BROWSER. If the page shows an error, press Ctrl-C and sign in again.\n' >&2
  BROWSER="$opener" aws sso login --profile "$profile"
 }
+# A profile without SSO, for example one whose credential_process reads a stored key, has no sign-in:
+# aws sso login cannot fix it, so its failures name its credentials instead.
+uses_sso() {
+ [[ -n $(aws configure get sso_session --profile "$profile" 2>/dev/null) || -n $(aws configure get sso_start_url --profile "$profile" 2>/dev/null) ]]
+}
+not_sso="The AWS profile $profile does not use SSO, so it has no sign-in. Check its credentials, for example the program in its credential_process."
 if [[ $mode == login ]]; then
  [[ -t 0 && -t 1 ]] || fail 'Use an interactive terminal for this command.'
+ uses_sso || fail "$not_sso"
  sso_login
  exit
 fi
@@ -577,6 +584,7 @@ if ! signed_in=$(aws_call sts get-caller-identity --query Account --output text 
  access_text=$(<"$access_err")
  rm -f "$access_err"
  [[ $(aws_access_category "$access_text") == auth ]] || fail_access unreachable 'AWS cannot be reached from this Mac. Check the network, then retry.'
+ uses_sso || fail_access auth "$not_sso"
  [[ -t 0 && -t 1 && ${TOKIWA_DASHBOARD:-0} != 1 ]] || fail_access auth "AWS authentication failed. Run aws sso login --profile $profile."
  note "Tokiwa · AWS sign-in expired; starting aws sso login --profile ${profile}…\\n" >&2
  sso_login >&2 || fail_access auth "The AWS login did not complete. Run aws sso login --profile $profile."

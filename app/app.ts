@@ -254,6 +254,32 @@ export function awsProfile(
     return "";
   }
 }
+/**
+ * False when the AWS config has a section for `profile` without sso_session or sso_start_url, for
+ * example a profile whose credential_process reads a stored key: aws sso login cannot fix it.
+ * True when the section has one of them, and also when the file or the section cannot be read, so
+ * that the sign-in advice stays.
+ */
+export function awsProfileUsesSso(
+  profile: string,
+  file = process.env.AWS_CONFIG_FILE ?? join(homedir(), ".aws", "config"),
+) {
+  try {
+    const header = profile === "default" ? "[default]" : `[profile ${profile}]`;
+    let inside = false;
+    let found = false;
+    for (const raw of readFileSync(file, "utf8").split("\n")) {
+      const line = raw.trim();
+      if (line.startsWith("[")) {
+        inside = line === header;
+        found ||= inside;
+      } else if (inside && /^(sso_session|sso_start_url)\s*=/.test(line)) return true;
+    }
+    return !found;
+  } catch {
+    return true;
+  }
+}
 /** Time one TCP connection to the AWS endpoint, in ms; reject on failure or after 3 s. */
 export function reachAws(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -421,8 +447,6 @@ export class App {
   /** When the last successful sign-in ended; only a read that starts later can fail the refresh. */
   signInDoneAt = 0;
   /** The recovery that the band's first key hint offers, and the width of that hint in cells. */
-  bandAction?: "sign-in" | "retry";
-  bandActionWidth = 0;
   /** The search panel. The confirmation of End session and Project directory also uses it. */
   palette?: BoxRenderable;
   search?: InputRenderable;
@@ -704,7 +728,7 @@ export class App {
       truncate: true,
       selectable: false,
     });
-    // Each key hint is also a button: a click runs its action, also while a terminal view has the focus.
+    // The details key is also a button, as a click elsewhere on the band is.
     this.bandKeys = this.text(bandRow, "problem-keys", "", {
       fg: theme.muted,
       flexShrink: 0,
@@ -712,7 +736,7 @@ export class App {
       selectable: false,
       onMouseDown: (event: MouseEvent) => {
         event.stopPropagation();
-        this.clickBandKey(event.x - this.bandKeys.x);
+        this.toggleDetails();
       },
     });
     // The second row: what the failure means, and how old the last good read is.
@@ -1991,7 +2015,7 @@ export class App {
    * that does not leave room for the keys wraps, and the keys take the next line.
    */
   errorLine(failure: Failure, width: number): Span[][] {
-    const keys = "u retry · e details";
+    const keys = "e details";
     const title = `▲ ${failure.title}`;
     if (title.length + 2 + keys.length <= width)
       return [
@@ -2147,9 +2171,11 @@ export class App {
     // Read only while the box shows: drawProblem runs several times a second.
     const profile = state.recovery === "sign-in" && this.detailsOpen ? awsProfile() : "";
     const recovery = {
-      "sign-in": profile
-        ? `l signs in, or run aws sso login --profile ${profile}`
-        : "l runs tokiwa login in a local view",
+      "sign-in": !profile
+        ? "l runs tokiwa login in a local view"
+        : awsProfileUsesSso(profile)
+          ? `l signs in, or run aws sso login --profile ${profile}`
+          : `${profile} does not use SSO: check its credentials`,
       retry: "u reads again",
       none: "Fix it outside the app. Tokiwa reads again every 30 s",
     }[state.recovery];
@@ -2223,18 +2249,8 @@ export class App {
         state,
         this.renderer.width - 2 * (this.renderer.width < 70 ? 1 : 2) - 2,
       )}`;
-      const action =
-        state.recovery === "retry"
-          ? "u retry"
-          : state.recovery === "sign-in"
-            ? signing
-              ? "l shows the sign-in"
-              : "l sign in"
-            : "";
-      this.bandAction =
-        action && state.recovery !== "none" ? state.recovery : undefined;
-      this.bandActionWidth = action.length;
-      const keys = `${action ? `${action} · ` : ""}${this.detailsOpen ? "e hides details" : "e details"}`;
+      // The keys that act (sign in, retry) are footer keys; the band keeps only its own details key.
+      const keys = this.detailsOpen ? "e hides details" : "e details";
       this.bandKeys.content = keys;
       this.bandKeys.width = keys.length;
       const lines = this.detailLines(
@@ -2295,20 +2311,6 @@ export class App {
     for (const source of Object.keys(this.logged))
       if (!failures.some((f) => f.source === source))
         delete this.logged[source];
-  }
-  /**
-   * A click at `column` of the band's key hints: the recovery hint (sign in or retry) runs its action;
-   * the rest opens or closes the details, as a click elsewhere on the band does.
-   */
-  clickBandKey(column: number) {
-    if (this.bandAction && column < this.bandActionWidth) {
-      // The sheet would cover the sign-in view; it does nothing when no sheet is open.
-      this.closeSheet();
-      if (this.bandAction === "sign-in") this.signIn();
-      else this.runAction("refresh");
-      return;
-    }
-    this.toggleDetails();
   }
   signingIn() {
     return !!this.signInShell && !this.signInShell.exited;
@@ -3839,7 +3841,7 @@ export class App {
     if (this.view === "health")
       return keyFirst([
         ...(this.signInExpired()
-          ? [hint("sign-in", "l", "sign in", 8, () => this.signIn())]
+          ? [hint("sign-in", "l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
           : this.retryOffered("health")
             ? [hint("retry", "u", "retry", 8, () => this.runAction("refresh"))]
             : []),
@@ -3853,6 +3855,9 @@ export class App {
       return {
         order: "label-first",
         hints: [
+          ...(this.signInExpired()
+            ? [hint("sign-in", "ctrl+k l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
+            : []),
           ...(this.remoteInPane()
             ? [hint("detach", "ctrl+k d", "detach", 6, () => this.detachPane())]
             : []),
@@ -3868,7 +3873,7 @@ export class App {
       };
     return keyFirst([
       ...(this.signInExpired()
-        ? [hint("sign-in", "l", "sign in", 8, () => this.signIn())]
+        ? [hint("sign-in", "l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
         : this.retryOffered("sessions")
           ? [hint("retry", "u", "retry", 8, () => this.runAction("refresh"))]
           : []),
@@ -5472,8 +5477,8 @@ export class App {
       : Math.min(56, this.renderer.width - 4);
   }
   /**
-   * The quick keys that apply now: Detach and Focus need a view in the pane, and the switch a
-   * second live view.
+   * The quick keys that apply now: Detach and Focus need a view in the pane, the switch a
+   * second live view, and the sign-in an expired sign-in.
    */
   quickKeys(): QuickKey[] {
     return QUICK_KEYS.filter((q) =>
@@ -5483,7 +5488,9 @@ export class App {
           ? !!this.shells[this.active]
           : q.id === "switch-view"
             ? !!this.previousView()
-            : true,
+            : q.id === "sign-in"
+              ? this.signInExpired()
+              : true,
     );
   }
   runQuickKey(quick: QuickKey) {
