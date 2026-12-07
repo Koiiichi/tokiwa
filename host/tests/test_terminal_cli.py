@@ -113,6 +113,7 @@ case "$*" in
    echo 'Workbench server ready.'
   fi ;;
  *list-commands*)
+  printf '%s\\n' "${AWS_MAX_ATTEMPTS:-unset}" >> "$HOME/lookups"
   [ -z "${TEST_LIST_FAIL:-}" ] || { echo 'An error occurred (AccessDeniedException) when calling the ListCommands operation' >&2; exit 254; }
   # The CLI applies --query to each page, so a paged read prints one line for each page.
   printf '%s\\n' None "${TEST_LISTED_ID:-None}" None ;;
@@ -932,6 +933,8 @@ esac
         self.assertTrue(lookups)
         self.assertTrue(all(comment in c and 'InvokedAfter' in c and '--max-items' in c for c in lookups), lookups)
         self.assertFalse(any('--instance-id' in c for c in lookups), lookups)
+        # The app stops a launcher call after 90 seconds, so a lookup gets no CLI retries either.
+        self.assertEqual(set((self.home / 'lookups').read_text().split()), {'1'})
         polls = [c for c in (self.home / 'calls').read_text().splitlines() if 'get-command-invocation' in c]
         self.assertTrue(polls)
         self.assertTrue(all('--command-id test-command --instance-id' in c for c in polls), polls)

@@ -702,9 +702,11 @@ if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot |
    # lookup can miss a command that AWS shows a little later, so a miss is not proof that it did not run.
    # Not --instance-id: with it, the first pages come back empty and the CLI reads the whole history.
    # The CLI applies --query to each page, so the answer has one line for each page: None or the id.
+   # The app stops a launcher call after 90 seconds, so a lookup gets no CLI retries either: the message
+   # below must arrive before that.
    for (( look = 1; look <= 3; look++ )); do
     sleep 2
-    id=$(aws_call ssm list-commands --filters "key=InvokedAfter,value=$since" --max-items 200 \
+    id=$(AWS_MAX_ATTEMPTS=1 aws_call ssm list-commands --filters "key=InvokedAfter,value=$since" --max-items 200 \
      --query "Commands[?Comment=='$token'].CommandId | [0]" --output text 2>/dev/null) || id=
     id=$(printf '%s\n' "$id" | grep -vx -e None -e '' | head -n 1) || id=
     [[ -z $id ]] || break
