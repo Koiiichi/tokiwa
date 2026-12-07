@@ -674,29 +674,45 @@ if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot |
   parameters=$(python3 -c 'import json,sys; print(json.dumps({"commands":[sys.argv[1]],"executionTimeout":[sys.argv[2]]}))' "$oom_reset$1" "${exec_timeout:-30}")
   # Each send-command request that reaches AWS starts one command, also when its answer is lost. The CLI
   # sends a request again after a read timeout, and then the host runs the command twice: a create or an
-  # end fails the second time, and an agent send gives its message twice. So the CLI does not retry here.
-  # Each try carries the same comment, and a try after a failure first looks for a command with it.
-  local token since try
+  # end fails the second time, and an agent send gives its message twice. So the CLI does not retry here,
+  # and the launcher sends again only after an error that shows that AWS started no command.
+  local token since try look errors error_file
   token=tokiwa-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
   # One minute before the first try allows for a slow clock on this Mac.
   since=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+  error_file=$(mktemp "${TMPDIR:-/tmp}/tokiwa-send.XXXXXX") || fail 'The host check could not be submitted.'
   id=
   for (( try = 1; try <= 3; try++ )); do
-   if (( try > 1 )); then
+   (( try == 1 )) || sleep 2
+   if id=$(AWS_MAX_ATTEMPTS=1 aws_call ssm send-command --comment "$token" --instance-ids "$instance" --document-name AWS-RunShellScript \
+    --parameters "$parameters" --query Command.CommandId --output text 2>"$error_file"); then break; fi
+   id=
+   errors=$(cat "$error_file")
+   case $errors in
+    # No connection, no sign-in, or an answer from AWS that refused the request: AWS started no command.
+    # A 5xx answer can come after AWS started the command, so it is unclear.
+    *InternalServerError* | *InternalFailure* | *ServiceUnavailable*) ;;
+    *'Could not connect to the endpoint URL'* | *'Connect timeout on endpoint URL'* | *'Error when retrieving token'* \
+     | *'Unable to locate credentials'* | *'An error occurred ('*) continue ;;
+   esac
+   # Unclear: AWS may have started the command. Look for it by its comment, and never send it again. A
+   # lookup can miss a command that AWS shows a little later, so a miss is not proof that it did not run.
+   # Not --instance-id: with it, the first pages come back empty and the CLI reads the whole history.
+   # The CLI applies --query to each page, so the answer has one line for each page: None or the id.
+   for (( look = 1; look <= 3; look++ )); do
     sleep 2
-    # Not --instance-id: with it, the first pages come back empty and the CLI reads the whole history.
-    # Without it, the newest commands come first, so a bounded read finds this one.
-    # The CLI applies --query to each page, so the answer has one line for each page: None or the id.
     id=$(aws_call ssm list-commands --filters "key=InvokedAfter,value=$since" --max-items 200 \
      --query "Commands[?Comment=='$token'].CommandId | [0]" --output text 2>/dev/null) || id=
     id=$(printf '%s\n' "$id" | grep -vx -e None -e '' | head -n 1) || id=
     [[ -z $id ]] || break
-   fi
-   id=$(AWS_MAX_ATTEMPTS=1 aws_call ssm send-command --comment "$token" --instance-ids "$instance" --document-name AWS-RunShellScript \
-    --parameters "$parameters" --query Command.CommandId --output text) && break
-   id=
+   done
+   [[ -n $id ]] && break
+   rm -f "$error_file"
+   [[ -z $errors ]] || printf '%s\n' "$errors" >&2
+   fail 'The call may have reached the host. Check the state of the session before you retry.'
   done
-  [[ -n $id ]] || fail 'The host check could not be submitted.'
+  rm -f "$error_file"
+  [[ -n $id ]] || { [[ -z ${errors:-} ]] || printf '%s\n' "$errors" >&2; fail 'The host check could not be submitted.'; }
   status=Pending
   local attempt
   for (( attempt = 1; attempt <= tries; attempt++ )); do

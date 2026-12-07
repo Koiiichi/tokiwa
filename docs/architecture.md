@@ -65,7 +65,14 @@ The launcher picks the path from its command. `tokiwa --help` lists the commands
 
 `commands`, `run` and `run-status` run the root command runner, [`tokiwa-run.py`](../host/tokiwa-run.py), and not the helper; see [the command list](host.md#the-command-list).
 
-Each `send-command` request that reaches AWS starts one command, also when its answer is lost on the way back. So the launcher turns off the retries of the AWS CLI for `send-command` (`AWS_MAX_ATTEMPTS=1`) and gives each call a comment, `tokiwa-` and 32 hex digits. When a try fails, the launcher waits 2 seconds and looks for a command with that comment (`ssm list-commands`, invoked from one minute before the first try, at most 200 items). It uses that command when one exists, and sends the same request again only when none exists, up to 3 tries in all. After the third failed try, it fails with `The host check could not be submitted.` Without this, a resent request ran the command twice: a `create` or an `end` failed on its second run although the first run succeeded, and an `agent send` gave its message twice.
+Each `send-command` request that reaches AWS starts one command, also when its answer is lost on the way back. So the launcher turns off the retries of the AWS CLI for `send-command` (`AWS_MAX_ATTEMPTS=1`), gives each call a comment (`tokiwa-` and 32 hex digits), and decides by the error of a failed try:
+
+| Error of the try | What AWS did | What the launcher does |
+| --- | --- | --- |
+| No connection (`Could not connect`, `Connect timeout`), no sign-in, or an error answer from AWS other than a 5xx, for example `ThrottlingException` | Started no command | Waits 2 seconds and sends the same request again, up to 3 tries in all. After the third, `The host check could not be submitted.` |
+| A read timeout, a connection that closed before the answer, a 5xx answer, or any other error | Unknown | Never sends again. Looks 3 times, 2 seconds apart, for a command with the comment (`ssm list-commands`, invoked from one minute before the first try, at most 200 items) and uses it. When none shows, `The call may have reached the host. Check the state of the session before you retry.` |
+
+A lookup that misses does not prove that the command did not run: AWS shows a new command to `list-commands` after a delay. Without these rules, a resent request ran the command twice: a `create` or an `end` failed on its second run although the first run succeeded, and an `agent send` gave its message twice.
 
 The launcher polls `get-command-invocation` one second apart, up to 15 times, and up to 40 times for the encrypted calls (`capture`, `search`, `agent read`, `run` and `run-status`), which Run Command stops after 30 seconds, and for `agent wait`, which holds the host for up to 20 seconds. When the host refused the call, the launcher fails with the host's last line, which ends `Nothing was run.` Otherwise a status other than `Success` fails the call with `The workbench check returned <status>. No service was started.`, except for two commands:
 
