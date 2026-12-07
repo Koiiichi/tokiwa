@@ -672,7 +672,31 @@ if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot |
  submit() {
   local parameters
   parameters=$(python3 -c 'import json,sys; print(json.dumps({"commands":[sys.argv[1]],"executionTimeout":[sys.argv[2]]}))' "$oom_reset$1" "${exec_timeout:-30}")
-  id=$(aws_call ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --parameters "$parameters" --query Command.CommandId --output text) || fail 'The host check could not be submitted.'
+  # Each send-command request that reaches AWS starts one command, also when its answer is lost. The CLI
+  # sends a request again after a read timeout, and then the host runs the command twice: a create or an
+  # end fails the second time, and an agent send gives its message twice. So the CLI does not retry here.
+  # Each try carries the same comment, and a try after a failure first looks for a command with it.
+  local token since try
+  token=tokiwa-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+  # One minute before the first try allows for a slow clock on this Mac.
+  since=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+  id=
+  for (( try = 1; try <= 3; try++ )); do
+   if (( try > 1 )); then
+    sleep 2
+    # Not --instance-id: with it, the first pages come back empty and the CLI reads the whole history.
+    # Without it, the newest commands come first, so a bounded read finds this one.
+    # The CLI applies --query to each page, so the answer has one line for each page: None or the id.
+    id=$(aws_call ssm list-commands --filters "key=InvokedAfter,value=$since" --max-items 200 \
+     --query "Commands[?Comment=='$token'].CommandId | [0]" --output text 2>/dev/null) || id=
+    id=$(printf '%s\n' "$id" | grep -vx -e None -e '' | head -n 1) || id=
+    [[ -z $id ]] || break
+   fi
+   id=$(AWS_MAX_ATTEMPTS=1 aws_call ssm send-command --comment "$token" --instance-ids "$instance" --document-name AWS-RunShellScript \
+    --parameters "$parameters" --query Command.CommandId --output text) && break
+   id=
+  done
+  [[ -n $id ]] || fail 'The host check could not be submitted.'
   status=Pending
   local attempt
   for (( attempt = 1; attempt <= tries; attempt++ )); do

@@ -65,6 +65,8 @@ The launcher picks the path from its command. `tokiwa --help` lists the commands
 
 `commands`, `run` and `run-status` run the root command runner, [`tokiwa-run.py`](../host/tokiwa-run.py), and not the helper; see [the command list](host.md#the-command-list).
 
+Each `send-command` request that reaches AWS starts one command, also when its answer is lost on the way back. So the launcher turns off the retries of the AWS CLI for `send-command` (`AWS_MAX_ATTEMPTS=1`) and gives each call a comment, `tokiwa-` and 32 hex digits. When a try fails, the launcher waits 2 seconds and looks for a command with that comment (`ssm list-commands`, invoked from one minute before the first try, at most 200 items). It uses that command when one exists, and sends the same request again only when none exists, up to 3 tries in all. After the third failed try, it fails with `The host check could not be submitted.` Without this, a resent request ran the command twice: a `create` or an `end` failed on its second run although the first run succeeded, and an `agent send` gave its message twice.
+
 The launcher polls `get-command-invocation` one second apart, up to 15 times, and up to 40 times for the encrypted calls (`capture`, `search`, `agent read`, `run` and `run-status`), which Run Command stops after 30 seconds, and for `agent wait`, which holds the host for up to 20 seconds. When the host refused the call, the launcher fails with the host's last line, which ends `Nothing was run.` Otherwise a status other than `Success` fails the call with `The workbench check returned <status>. No service was started.`, except for two commands:
 
 | Command | Status | Message |
