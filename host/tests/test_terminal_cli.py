@@ -1170,6 +1170,10 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(self.NOT_SSO, result.stderr)
         self.assertNotIn('aws sso login', result.stderr)
+        # The app reads this category: no sign-in can fix the failure.
+        self.env['TOKIWA_ERROR_CATEGORY'] = '1'
+        result = self.run_cli('--snapshot')
+        self.assertEqual(result.stderr.strip().splitlines()[-1], 'tokiwa-error: credentials')
 
     def test_login_refuses_a_profile_without_sso(self):
         self.env['TEST_NOT_SSO'] = '1'

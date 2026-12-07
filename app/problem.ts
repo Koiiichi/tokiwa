@@ -153,6 +153,13 @@ export function classify(source: Source, error: unknown, at: number): Failure {
       "The launcher does not know a command that this app sent. Fix it outside the app: update the launcher.",
     );
   if (launcher?.category === "auth") return signedOut();
+  // A profile without SSO, for example one that reads a stored key: no sign-in can fix it.
+  if (launcher?.category === "credentials")
+    return made(
+      "setup",
+      "AWS credentials rejected",
+      "AWS rejected the credentials of a profile that does not use SSO, so no sign-in can fix it. Fix it outside the app: check the credentials of the profile.",
+    );
   if (launcher?.category === "unreachable") return offline();
 
   const text = detail;

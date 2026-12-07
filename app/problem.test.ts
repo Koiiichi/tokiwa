@@ -45,6 +45,11 @@ test("a category from the launcher decides the kind, whatever the text says", ()
     kind: "signed-out",
     title: "AWS sign-in expired",
   });
+  // A profile without SSO: no sign-in can fix rejected credentials, so the fix is outside the app.
+  expect(read(exit(text, { category: "credentials" }))).toMatchObject({
+    kind: "setup",
+    title: "AWS credentials rejected",
+  });
 });
 
 test("an older launcher's sign-in sentence still means signed-out", () => {

@@ -584,7 +584,7 @@ if ! signed_in=$(aws_call sts get-caller-identity --query Account --output text 
  access_text=$(<"$access_err")
  rm -f "$access_err"
  [[ $(aws_access_category "$access_text") == auth ]] || fail_access unreachable 'AWS cannot be reached from this Mac. Check the network, then retry.'
- uses_sso || fail_access auth "$not_sso"
+ uses_sso || fail_access credentials "$not_sso"
  [[ -t 0 && -t 1 && ${TOKIWA_DASHBOARD:-0} != 1 ]] || fail_access auth "AWS authentication failed. Run aws sso login --profile $profile."
  note "Tokiwa · AWS sign-in expired; starting aws sso login --profile ${profile}…\\n" >&2
  sso_login >&2 || fail_access auth "The AWS login did not complete. Run aws sso login --profile $profile."

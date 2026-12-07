@@ -72,7 +72,7 @@ const AUTH_TEXT =
   "Tokiwa: AWS authentication failed. Run aws sso login --profile profile-a.";
 /** A launcher failure with the category line that a current launcher gives. */
 const launcherFailure =
-  (stderr: string, category?: "auth" | "unreachable") => (args: string[]) =>
+  (stderr: string, category?: "auth" | "unreachable" | "credentials") => (args: string[]) =>
     new LauncherError(
       `Launcher ${args[0]} exited 1: ${stderr}`,
       args[0],
@@ -272,31 +272,43 @@ test("the details name the AWS profile and the sign-in command", async () => {
   }
 });
 
-test("the details of a profile without SSO name its credentials, not an SSO sign-in", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "tokiwa-profile-"));
-  const settings = join(folder, "host.env");
-  const aws = join(folder, "config");
-  writeFileSync(settings, "instance=i-0123456789abcdef0\nprofile=key-profile\nregion=us-east-1\n");
-  writeFileSync(aws, "[profile other]\nsso_session = org\n\n[profile key-profile]\ncredential_process = /usr/local/bin/key\nregion = us-east-1\n");
-  const before = [process.env.TOKIWA_HOST_CONFIG, process.env.AWS_CONFIG_FILE];
-  process.env.TOKIWA_HOST_CONFIG = settings;
-  process.env.AWS_CONFIG_FILE = aws;
+test("rejected credentials of a profile without SSO offer no sign-in", async () => {
   const { t, app, state } = await open(undefined);
   try {
-    state.error = launcherFailure(AUTH_TEXT, "auth");
+    state.error = launcherFailure(
+      "Tokiwa: The AWS profile key-profile does not use SSO, so it has no sign-in. Check its credentials, for example the program in its credential_process.",
+      "credentials",
+    );
     await app.refreshSessions();
-    app.toggleDetails();
+    await t.renderOnce();
+    const lines = t.captureCharFrame().split("\n");
+    expect(lines[2]).toContain("▲ AWS credentials rejected");
+    expect(lines.join("\n")).not.toContain("sign in");
+    expect(app.signInExpired()).toBe(false);
+    expect(app.quickKeys().map((q) => q.id)).not.toContain("sign-in");
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("while a terminal view has the focus, the footer offers ctrl+k u, and a click on it reads again", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = (args) =>
+      new LauncherError("The launcher exceeded 90 seconds.", args[0], "timeout", null, "");
+    await app.refreshSessions();
+    app.startShell("shell-0");
+    app.focusPaneOf("shell-0");
     await pause();
     await t.renderOnce();
-    const frame = t.captureCharFrame();
-    expect(frame).toContain("Recovery      key-profile does not use SSO: check its credentials");
-    expect(frame).not.toContain("aws sso login --profile key-profile");
+    const rows = t.captureCharFrame().split("\n");
+    const y = rows.findLastIndex((row) => row.includes("retry ctrl+k u"));
+    expect(y).toBeGreaterThan(rows.length - 4);
+    expect(app.quickKeys().map((q) => q.id)).toContain("refresh");
+    const before = state.commands.length;
+    await t.mockMouse.click(rows[y].indexOf("retry ctrl+k u") + 2, y);
+    await until(() => state.commands.length > before);
   } finally {
-    for (const [name, value] of [["TOKIWA_HOST_CONFIG", before[0]], ["AWS_CONFIG_FILE", before[1]]] as const) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-    rmSync(folder, { recursive: true, force: true });
     await close(t, app);
   }
 });

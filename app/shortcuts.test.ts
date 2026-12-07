@@ -141,6 +141,7 @@ test("a quick key matches only without Shift, Ctrl or Alt; ? is its own characte
   expect(quickKey({ sequence: "?", shift: true })?.id).toBe("shortcuts");
   expect(quickKey({ sequence: "x" })).toBeUndefined();
   expect(quickKey({ sequence: "l" })?.id).toBe("sign-in");
+  expect(quickKey({ sequence: "u" })?.id).toBe("refresh");
   expect(quickKey({ name: "tab", sequence: "\t" })?.id).toBe("switch-view");
   expect(quickKey({ name: "tab", sequence: "\t", shift: true })).toBeUndefined();
 });

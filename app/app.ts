@@ -254,32 +254,6 @@ export function awsProfile(
     return "";
   }
 }
-/**
- * False when the AWS config has a section for `profile` without sso_session or sso_start_url, for
- * example a profile whose credential_process reads a stored key: aws sso login cannot fix it.
- * True when the section has one of them, and also when the file or the section cannot be read, so
- * that the sign-in advice stays.
- */
-export function awsProfileUsesSso(
-  profile: string,
-  file = process.env.AWS_CONFIG_FILE ?? join(homedir(), ".aws", "config"),
-) {
-  try {
-    const header = profile === "default" ? "[default]" : `[profile ${profile}]`;
-    let inside = false;
-    let found = false;
-    for (const raw of readFileSync(file, "utf8").split("\n")) {
-      const line = raw.trim();
-      if (line.startsWith("[")) {
-        inside = line === header;
-        found ||= inside;
-      } else if (inside && /^(sso_session|sso_start_url)\s*=/.test(line)) return true;
-    }
-    return !found;
-  } catch {
-    return true;
-  }
-}
 /** Time one TCP connection to the AWS endpoint, in ms; reject on failure or after 3 s. */
 export function reachAws(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -2171,11 +2145,9 @@ export class App {
     // Read only while the box shows: drawProblem runs several times a second.
     const profile = state.recovery === "sign-in" && this.detailsOpen ? awsProfile() : "";
     const recovery = {
-      "sign-in": !profile
-        ? "l runs tokiwa login in a local view"
-        : awsProfileUsesSso(profile)
-          ? `l signs in, or run aws sso login --profile ${profile}`
-          : `${profile} does not use SSO: check its credentials`,
+      "sign-in": profile
+        ? `l signs in, or run aws sso login --profile ${profile}`
+        : "l runs tokiwa login in a local view",
       retry: "u reads again",
       none: "Fix it outside the app. Tokiwa reads again every 30 s",
     }[state.recovery];
@@ -3857,7 +3829,9 @@ export class App {
         hints: [
           ...(this.signInExpired()
             ? [hint("sign-in", "ctrl+k l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
-            : []),
+            : this.retryOffered("sessions") || this.retryOffered("health")
+              ? [hint("retry", "ctrl+k u", "retry", 8, () => this.runAction("refresh"))]
+              : []),
           ...(this.remoteInPane()
             ? [hint("detach", "ctrl+k d", "detach", 6, () => this.detachPane())]
             : []),
@@ -5478,7 +5452,7 @@ export class App {
   }
   /**
    * The quick keys that apply now: Detach and Focus need a view in the pane, the switch a
-   * second live view, and the sign-in an expired sign-in.
+   * second live view, the sign-in an expired sign-in, and the retry a failure that a retry can fix.
    */
   quickKeys(): QuickKey[] {
     return QUICK_KEYS.filter((q) =>
@@ -5490,7 +5464,9 @@ export class App {
             ? !!this.previousView()
             : q.id === "sign-in"
               ? this.signInExpired()
-              : true,
+              : q.id === "refresh"
+                ? this.retryOffered("sessions") || this.retryOffered("health")
+                : true,
     );
   }
   runQuickKey(quick: QuickKey) {

@@ -137,7 +137,7 @@ export function healthSample(value: unknown): HealthSample {
     throw new Error("The health rows are invalid.");
   return s;
 }
-export type LauncherCategory = "auth" | "unreachable";
+export type LauncherCategory = "auth" | "unreachable" | "credentials";
 /** A launcher failure with its cause. `message` keeps the text that callers show. */
 // A tick that comes this much later than one second after the last one means that the Mac slept.
 const SLEEP_GAP_MS = 15000;
@@ -164,7 +164,7 @@ export function splitCategory(stderr: string): {
   const lines = stderr.split("\n");
   let i = lines.length - 1;
   while (i >= 0 && lines[i].trim() === "") i--;
-  const m = i >= 0 ? /^tokiwa-error: (auth|unreachable)$/.exec(lines[i]) : null;
+  const m = i >= 0 ? /^tokiwa-error: (auth|unreachable|credentials)$/.exec(lines[i]) : null;
   if (!m) return { text: stderr };
   return {
     text: lines.slice(0, i).join("\n"),

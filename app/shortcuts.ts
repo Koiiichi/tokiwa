@@ -138,6 +138,12 @@ export const KEYMAP: Binding[] = [
     label: "Sign in to AWS",
   },
   {
+    id: "quick-retry",
+    group: "Terminal",
+    key: "ctrl+k u",
+    label: "Refresh and retry",
+  },
+  {
     id: "quick-shortcuts",
     group: "Terminal",
     key: "ctrl+k ?",
@@ -187,6 +193,8 @@ export const QUICK_KEYS = [
   { key: "tab", id: "switch-view", label: "switch view" },
   // Only while the sign-in has expired; otherwise l starts a search.
   { key: "l", id: "sign-in", label: "sign in" },
+  // Only while a retry can fix a failure; otherwise u starts a search.
+  { key: "u", id: "refresh", label: "retry" },
   { key: "?", id: "shortcuts", label: "shortcuts" },
 ] as const;
 export type QuickKey = (typeof QUICK_KEYS)[number];
