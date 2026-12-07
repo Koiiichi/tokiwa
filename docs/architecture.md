@@ -69,8 +69,8 @@ Each `send-command` request that reaches AWS starts one command, also when its a
 
 | Error of the try | What AWS did | What the launcher does |
 | --- | --- | --- |
-| No connection (`Could not connect`, `Connect timeout`), no sign-in, or an error answer from AWS other than a 5xx, for example `ThrottlingException` | Started no command | Waits 2 seconds and sends the same request again, up to 3 tries in all. After the third, `The host check could not be submitted.` |
-| A read timeout, a connection that closed before the answer, a 5xx answer, or any other error | Unknown | Never sends again. Looks 3 times, 2 seconds apart, for a command with the comment (`ssm list-commands`, invoked from one minute before the first try, at most 200 items) and uses it. When none shows, `The call may have reached the host. Check the state of the session before you retry.` |
+| No connection (`Could not connect`, `Connect timeout`), no sign-in, or a refusal that AWS names: `ThrottlingException`, `TooManyUpdates`, `AccessDeniedException`, `ExpiredTokenException`, `UnrecognizedClientException`, `InvalidSignatureException`, `ValidationException` or `InvalidInstanceId` | Started no command | Waits 2 seconds and sends the same request again, up to 3 tries in all. After the third, `The host check could not be submitted.` |
+| A read timeout, a connection that closed before the answer, a 5xx answer (also one that botocore names only by its number, for example `(504)`), or any other error | Unknown | Never sends again. Looks 3 times, 2 seconds apart, for a command with the comment (`ssm list-commands`, invoked from one minute before the first try, at most 200 items) and uses it. When none shows, `The call may have reached the host. Check the state of the session before you retry.` |
 
 A lookup that misses does not prove that the command did not run: AWS shows a new command to `list-commands` after a delay. Without these rules, a resent request ran the command twice: a `create` or an `end` failed on its second run although the first run succeeded, and an `agent send` gave its message twice.
 

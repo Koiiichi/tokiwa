@@ -688,12 +688,15 @@ if [[ $mode == cp || $mode == status || $mode == sessions || $mode == snapshot |
     --parameters "$parameters" --query Command.CommandId --output text 2>"$error_file"); then break; fi
    id=
    errors=$(cat "$error_file")
+   # No connection, no sign-in, or an answer from AWS that refused the request: AWS started no command.
+   # Only named refusals count. Any other answer, for example a 5xx that botocore names by its number,
+   # can come after AWS started the command, so it is unclear.
    case $errors in
-    # No connection, no sign-in, or an answer from AWS that refused the request: AWS started no command.
-    # A 5xx answer can come after AWS started the command, so it is unclear.
-    *InternalServerError* | *InternalFailure* | *ServiceUnavailable*) ;;
     *'Could not connect to the endpoint URL'* | *'Connect timeout on endpoint URL'* | *'Error when retrieving token'* \
-     | *'Unable to locate credentials'* | *'An error occurred ('*) continue ;;
+     | *'Unable to locate credentials'* | *'An error occurred (ThrottlingException)'* | *'An error occurred (TooManyUpdates)'* \
+     | *'An error occurred (AccessDeniedException)'* | *'An error occurred (ExpiredTokenException)'* \
+     | *'An error occurred (UnrecognizedClientException)'* | *'An error occurred (InvalidSignatureException)'* \
+     | *'An error occurred (ValidationException)'* | *'An error occurred (InvalidInstanceId)'*) continue ;;
    esac
    # Unclear: AWS may have started the command. Look for it by its comment, and never send it again. A
    # lookup can miss a command that AWS shows a little later, so a miss is not proof that it did not run.

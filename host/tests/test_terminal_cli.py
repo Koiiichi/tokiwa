@@ -954,7 +954,9 @@ esac
         # A read timeout or a closed connection can come after AWS started the command.
         for error, listing in (('Read timeout on endpoint URL: "https://ssm.us-east-1.amazonaws.com/"', {}),
                                ('Connection was closed before we received a valid response from endpoint URL', {}),
-                               ('Read timeout on endpoint URL: "https://ssm.us-east-1.amazonaws.com/"', {'TEST_LIST_FAIL': '1'})):
+                               ('Read timeout on endpoint URL: "https://ssm.us-east-1.amazonaws.com/"', {'TEST_LIST_FAIL': '1'}),
+                               ('An error occurred (504) when calling the SendCommand operation: Gateway Timeout', {}),
+                               ('An error occurred (InternalServerError) when calling the SendCommand operation', {})):
             with self.subTest(error=error, listing=listing):
                 for name in ('sends', 'send-count', 'calls'):
                     (self.home / name).unlink(missing_ok=True)
