@@ -259,6 +259,33 @@ test("ctrl+k then l signs in while the sign-in has expired", async () => {
   }
 });
 
+test("while the sign-in runs, the footer says show sign-in", async () => {
+  const { t, app } = await open(EXPIRED, "sleep 0.5");
+  try {
+    await t.mockInput.typeText("l");
+    await pause();
+    await t.renderOnce();
+    expect(app.signingIn()).toBe(true);
+    expect(t.captureCharFrame()).toContain("show sign-in");
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("without a failure, ctrl+k then l starts a search", async () => {
+  const { t, app } = await open(undefined);
+  try {
+    t.mockInput.pressKey("k", { ctrl: true });
+    await pause();
+    await t.mockInput.typeText("l");
+    await pause();
+    expect(app.search?.value).toBe("l");
+    expect(app.shells.map((s) => s.name)).not.toContain("aws-sign-in");
+  } finally {
+    await close(t, app);
+  }
+});
+
 test("a click on the details hint of the band opens the details and does not sign in", async () => {
   const { t, app } = await open(EXPIRED);
   try {

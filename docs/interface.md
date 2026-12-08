@@ -152,7 +152,7 @@ When the list is empty, it says why:
 | --- | --- |
 | `Reading sessions…` | The first read has not ended. |
 | `No sessions on EC2` | The read succeeded and the host has no sessions. |
-| `No sessions read` | The read failed. The problem band, or the line at the top of the list, names the cause. The list adds `l signs in` after an expired sign-in, or `u reads them again` after another failure of the whole link. It adds no key when its own line says `u retry`, or when the failure is a setup failure. |
+| `No sessions read` | The read failed. The problem band, or the line at the top of the list, names the cause. The list adds `l signs in` after an expired sign-in, or `u reads them again` after another failure of the whole link. It adds no key when its own line names a failure of the source (the footer has `u retry`), or when the failure is a setup failure. |
 
 When a read fails and the list holds an earlier read, the list keeps it. The problem band, or the line at the top of the list, names the failure. While the list shows an old read, each top-level project title whose rows come from that read ends with `· last known` in the dim tone. A read in progress hides the mark only when the data is old by age; after a failed read the mark stays until a read succeeds. The local group never does.
 
@@ -180,7 +180,7 @@ The footer is one line of controls for the current context, with a message at it
 
 | Context | Footer |
 | --- | --- |
-| A terminal has the keyboard | `sign in ctrl+k l` or `retry ctrl+k u`, then `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`sign in` only while the AWS sign-in has expired, `retry` only while a retry can fix a failure; `detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
+| A terminal has the keyboard | `sign in ctrl+k l` or `retry ctrl+k u`, then `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`sign in` only while the AWS sign-in has expired, `retry` only while the Workspace view offers `u retry`; `detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `d detach` when the selected row has a view of a remote session, else `ctrl+k d detach NAME` for the remote session in the pane; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list is empty | `u refresh · t temp shell · ? shortcuts · q quit` |
 | Health | `↑↓ scroll · w sessions · ? shortcuts` (`↑↓ scroll` only when the view does not fit) |
@@ -240,7 +240,7 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | `ctrl+k w` | **Sessions**: a quick key of the search. |
 | `ctrl+k tab` | **Switch view**: show the view that was in the pane before the current one, with the keyboard in it. A second press returns. A quick key of the search. |
 | `ctrl+k l` | **Sign in to AWS**: a quick key of the search, while the AWS sign-in has expired. |
-| `ctrl+k u` | **Refresh and retry**: a quick key of the search, while a retry can fix a failure. |
+| `ctrl+k u` | **Refresh and retry**: a quick key of the search, while the footer of the current view offers `u retry`. |
 | `ctrl+k ?` | **Shortcuts**: a quick key of the search. |
 | `n` | **Shell here**: open a second shell beside the active view, in the folder of the session. |
 | `]` | **Other pane**: move the keyboard to the other of two views. |
@@ -274,7 +274,7 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | --- | --- | --- |
 | `Workspace` or `Health` in the navigation row | Click | Show that view and close the sheet. From Health, `Workspace` returns to the terminal that had the keyboard when Health opened, as `w` does. Otherwise `Workspace` gives the keyboard to the list. |
 | Header status | Pointer over | Show the connection card. |
-| `l sign in` or `u retry` in the problem band | Click | Sign in, or read again. It works also while a terminal view has the keyboard. |
+| `l sign in`, `u retry`, `sign in ctrl+k l` or `retry ctrl+k u` in the footer | Click | Sign in, or read again. While a terminal view has the keyboard, the footer shows the `ctrl+k` forms. |
 | Problem band elsewhere | Click | Open or close the details box. |
 | Session row | Click | Attach the session on release, or bring its view forward. |
 | Session row of a remote session | Second press within 400 ms | Ask for a new name for the session. |
@@ -314,7 +314,7 @@ On an empty input, the first keystroke runs a quick key at once. Any other first
 | `w` | Sessions | Always. |
 | `tab` | Switch view | Two or more views are open and their process runs. |
 | `l` | Sign in | The AWS sign-in has expired. At other times `l` starts a search. |
-| `u` | Retry | A failure shows that a retry can fix. At other times `u` starts a search. |
+| `u` | Retry | The footer of the current view offers `u retry`. At other times `u` starts a search. |
 | `?` | Shortcuts | Always. |
 
 Ctrl, Alt, Meta and Shift never run a quick key. `?` is the one exception for Shift. Tab is no search text, so `tab` takes no letter from the search.

@@ -6,6 +6,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { readFileSync } from "node:fs";
 import { RGBA } from "@opentui/core";
 import { App, theme } from "./app";
+import { KEYMAP } from "./shortcuts";
 import { BackendClient, LauncherError } from "./backend";
 import { fixtureSpend } from "./health-fixture";
 import { fixtureSample } from "./health-fixture";
@@ -308,6 +309,40 @@ test("while a terminal view has the focus, the footer offers ctrl+k u, and a cli
     const before = state.commands.length;
     await t.mockMouse.click(rows[y].indexOf("retry ctrl+k u") + 2, y);
     await until(() => state.commands.length > before);
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("the sheet row of ctrl+k u runs the retry", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = (args) =>
+      new LauncherError("The launcher exceeded 90 seconds.", args[0], "timeout", null, "");
+    await app.refreshSessions();
+    await t.renderOnce();
+    const row = KEYMAP.find((b) => b.key === "ctrl+k u")!;
+    expect(app.sheetAction(row.id)).toBe("refresh");
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("u is a quick key only in the view whose footer offers the retry", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = (args) =>
+      args[0] === "health" ? new Error("The health response is invalid.") : undefined;
+    await app.refreshSessions();
+    await app.sampleHealth();
+    clearTimeout(app.sampleTimer);
+    await t.renderOnce();
+    // Only Health failed: the Workspace footer has no retry, so neither has the search.
+    expect(app.quickKeys().map((q) => q.id)).not.toContain("refresh");
+    app.show("health");
+    await pause();
+    await t.renderOnce();
+    expect(app.quickKeys().map((q) => q.id)).toContain("refresh");
   } finally {
     await close(t, app);
   }

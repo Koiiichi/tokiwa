@@ -420,7 +420,6 @@ export class App {
   afterSignIn?: "refreshing" | "failed";
   /** When the last successful sign-in ended; only a read that starts later can fail the refresh. */
   signInDoneAt = 0;
-  /** The recovery that the band's first key hint offers, and the width of that hint in cells. */
   /** The search panel. The confirmation of End session and Project directory also uses it. */
   palette?: BoxRenderable;
   search?: InputRenderable;
@@ -2009,6 +2008,10 @@ export class App {
    * True when the failure shown offers a retry in the view of `source`: a failure of the whole
    * link in every view, a failure of one source only in the view that shows it.
    */
+  /** A retry that the current view offers: the footer hint and the quick key follow this. */
+  retryHint() {
+    return this.retryOffered(this.view === "health" ? "health" : "sessions");
+  }
   retryOffered(source: "sessions" | "health") {
     const error = this.currentError();
     if (!error) return false;
@@ -3829,7 +3832,7 @@ export class App {
         hints: [
           ...(this.signInExpired()
             ? [hint("sign-in", "ctrl+k l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
-            : this.retryOffered("sessions") || this.retryOffered("health")
+            : this.retryHint()
               ? [hint("retry", "ctrl+k u", "retry", 8, () => this.runAction("refresh"))]
               : []),
           ...(this.remoteInPane()
@@ -4623,7 +4626,8 @@ export class App {
     // A list whose projects are all closed has no rows but keeps its titles, so a click can open them.
     if (!rows.length && !tree.some((e) => e.kind === "project" && e.path)) {
       // The band or the line above names the cause. The list adds a key only when neither names
-      // one: not when its own line says `u retry`, and not for a `setup` failure, which has no key.
+      // one: not when its own line names a failure of the source (the footer has `u retry`), and not for
+      // a `setup` failure, which has no key.
       const key = this.signInExpired()
         ? "l signs in"
         : failed || this.currentError()?.recovery === "none"
@@ -5465,7 +5469,7 @@ export class App {
             : q.id === "sign-in"
               ? this.signInExpired()
               : q.id === "refresh"
-                ? this.retryOffered("sessions") || this.retryOffered("health")
+                ? this.retryHint()
                 : true,
     );
   }

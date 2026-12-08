@@ -138,7 +138,7 @@ export const KEYMAP: Binding[] = [
     label: "Sign in to AWS",
   },
   {
-    id: "quick-retry",
+    id: "quick-refresh",
     group: "Terminal",
     key: "ctrl+k u",
     label: "Refresh and retry",
