@@ -226,7 +226,7 @@ The card measures the path to the AWS endpoint. It does not measure an open tran
 
 | Event | Behavior |
 | --- | --- |
-| Five views | `Tokiwa supports four terminal views.` |
+| An attach with four views open | An ended view closes, else the least recently used remote view that is not on screen detaches. With only local or on-screen views: `Four views are open, and each is on screen or a local shell. Close or detach one to attach <name>.` |
 | The view text is wrong after a size change | **Redraw terminal** (`Ctrl+B r`); if the text stays wrong, **Reconnect** |
 | The drawing is stale, not the emulator | **Repaint view** draws the view again from the emulator and sends nothing to tmux |
 | The source of a wrong screen is unknown | **Save screen** writes the emulator's text, size and cursor and the pane size to `~/.local/state/tokiwa/captures/` (or `TOKIWA_CAPTURE_DIR`); compare it with `tmux capture-pane` on the host |
