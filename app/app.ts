@@ -549,6 +549,8 @@ export class App {
   }
   /** The views in the order of their last use in the pane, the most recent first. */
   recent: Shell[] = [];
+  /** How long an attach with four views open waits for a detached view to leave. */
+  roomWaitMs = 5000;
   /**
    * The live view that was in the pane before the active one, in the order of `recent`. A view
    * that opened while the person was elsewhere was never in the pane; it follows the others.
@@ -3243,6 +3245,7 @@ export class App {
     if (this.remotePending.has(name)) return;
     this.remotePending.add(name);
     let opened: Shell | undefined;
+    let room: { name: string; detached: boolean } | undefined;
     let previousView = this.view,
       previousActive = this.active;
     try {
@@ -3275,8 +3278,22 @@ export class App {
           if (this.view !== current) this.show(current);
         }
       }
-      if (!shell && this.shells.length >= 4)
-        throw new Error("Tokiwa supports four terminal views.");
+      if (!shell && this.shells.length >= 4) {
+        const unmoved =
+          this.view === previousView && this.active === previousActive;
+        const viewBefore = this.view,
+          frontBefore = this.shells[this.active];
+        // Another attach can open a view while this one waits for a view to leave, so make room until a place is free.
+        while (this.shells.length >= 4) room = await this.makeRoom(name);
+        // The view that left changes the index of the front view, and an ended front view can leave. Those moves are
+        // ours, so the new view still comes forward. A move that the person made during the wait is theirs.
+        const stayed =
+          this.view === viewBefore &&
+          (this.shells[this.active] === frontBefore ||
+            !this.shells.includes(frontBefore));
+        if (unmoved && stayed)
+          [previousView, previousActive] = [this.view, this.active];
+      }
       if (shell && reconnect) {
         shell.adapter.closeTransport();
         await Promise.race([
@@ -3394,6 +3411,10 @@ export class App {
         pid: adapter.child.pid,
       });
       this.actionSucceeded(`attach ${name}`);
+      if (room)
+        this.notify(
+          `${room.detached ? "detached" : "closed"} ${room.name} to open ${name}`,
+        );
       // The row's words come from the session list: read it now, so the agent's word is current.
       void this.refreshSessions();
       if (withChild && !reconnect) opened = shell;
@@ -3970,6 +3991,50 @@ export class App {
     return pane?.remote
       ? [hint("detach", "ctrl+k d", `detach ${pane.remote.name}`, 6, () => this.detachPane())]
       : [];
+  }
+  /**
+   * Make room for one more view when four are open, for the attach of session `name`. An ended view closes first,
+   * because nothing in it is lost. A view that is already detaching frees its place, so the call waits for it.
+   * Otherwise the remote view used least recently that is not on screen detaches; its session keeps running on the
+   * host, and the call waits until the view has left. A local shell never goes: its programs would end. A temp view
+   * never goes either: its host session ends when its view leaves. Throws when no view can go, or when the view does
+   * not leave within `roomWaitMs`.
+   */
+  async makeRoom(name: string): Promise<{ name: string; detached: boolean }> {
+    const onScreen = new Set<Shell>(
+      [this.shells[this.active], ...(this.pair ?? [])].filter(
+        (s): s is Shell => !!s,
+      ),
+    );
+    // `recent` holds the views in order of use, newest first; a view that never came forward is the oldest.
+    const age = (s: Shell) => {
+      const i = this.recent.indexOf(s);
+      return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    const oldestFirst = [...this.shells].sort((a, b) => age(b) - age(a));
+    const ended =
+      oldestFirst.find((s) => s.exited && !onScreen.has(s)) ??
+      oldestFirst.find((s) => s.exited);
+    if (ended) {
+      this.discardView(ended);
+      return { name: ended.name, detached: false };
+    }
+    const leaving =
+      oldestFirst.find((s) => s.detaching) ??
+      oldestFirst.find((s) => s.remote && !s.temp && !onScreen.has(s));
+    if (!leaving)
+      throw new Error(
+        `Four views are open, and each is on screen, a local shell or a temp shell. Close or detach one to attach ${name}.`,
+      );
+    if (!leaving.detaching) this.detach(leaving);
+    const until = this.now() + this.roomWaitMs;
+    while (this.shells.includes(leaving) && this.now() < until)
+      await Bun.sleep(50);
+    if (this.shells.includes(leaving))
+      throw new Error(
+        `${leaving.name} is still detaching. Attach ${name} again in a few seconds.`,
+      );
+    return { name: leaving.name, detached: true };
   }
   /**
    * Detach the remote session in the pane. Its process ends; the view used before it comes forward
