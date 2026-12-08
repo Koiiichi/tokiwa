@@ -102,3 +102,65 @@ test("with no view that can go, a fifth attach warns and opens nothing", async (
     await w.dispose();
   }
 });
+
+test("a temp view never detaches for room, because its host session would end", async () => {
+  const w = await workspace();
+  try {
+    for (const name of ["web-lead", "coder-lead", "claude-test", "tools"]) await w.attach(name);
+    w.app.shells.find((s) => s.name === "web-lead")!.temp = true;
+    await w.attach("setup");
+    expect(w.detaches).toEqual(["coder-lead"]);
+    expect(w.names()).toContain("web-lead");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a view that a person already detaches frees the place; no second view detaches", async () => {
+  const w = await workspace();
+  try {
+    for (const name of ["web-lead", "coder-lead", "claude-test", "tools"]) await w.attach(name);
+    const leaving = w.app.shells.find((s) => s.name === "claude-test")!;
+    leaving.detaching = true;
+    setTimeout(() => leaving.adapter.closeTransport(), 150);
+    await w.attach("setup");
+    expect(w.detaches).toEqual([]);
+    expect(w.names()).toEqual(["web-lead", "coder-lead", "tools", "setup"]);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a detach that does not finish in time says so and opens nothing", async () => {
+  const w = await workspace();
+  try {
+    for (const name of ["web-lead", "coder-lead", "claude-test", "tools"]) await w.attach(name);
+    w.app.roomWaitMs = 200;
+    w.app.shells.find((s) => s.name === "web-lead")!.adapter.detach = () => {};
+    await w.attach("setup");
+    expect(w.names()).not.toContain("setup");
+    expect(w.notice()).toContain("web-lead is still detaching");
+    expect(w.notice()).not.toContain("local shell");
+  } finally {
+    await w.dispose();
+  }
+});
+
+test("a person who moves during the wait keeps their place", async () => {
+  const w = await workspace();
+  try {
+    for (const name of ["web-lead", "coder-lead", "claude-test", "tools"]) await w.attach(name);
+    const slow = w.app.shells.find((s) => s.name === "web-lead")!;
+    slow.adapter.detach = () => void setTimeout(() => slow.adapter.closeTransport(), 300);
+    const coder = w.app.shells.find((s) => s.name === "coder-lead")!;
+    setTimeout(() => {
+      w.app.active = w.app.shells.indexOf(coder);
+      w.app.show("shell");
+    }, 100);
+    await w.attach("setup");
+    expect(w.names()).toContain("setup");
+    expect(w.app.shells[w.app.active].name).toBe("coder-lead");
+  } finally {
+    await w.dispose();
+  }
+});
