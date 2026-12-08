@@ -330,6 +330,10 @@ test("splitCategory removes only a final known category line", () => {
     text: "a",
     category: "unreachable",
   });
+  expect(splitCategory("a\ntokiwa-error: credentials")).toEqual({
+    text: "a",
+    category: "credentials",
+  });
   expect(splitCategory("tokiwa-error: auth\nb")).toEqual({
     text: "tokiwa-error: auth\nb",
   });

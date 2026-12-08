@@ -420,9 +420,6 @@ export class App {
   afterSignIn?: "refreshing" | "failed";
   /** When the last successful sign-in ended; only a read that starts later can fail the refresh. */
   signInDoneAt = 0;
-  /** The recovery that the band's first key hint offers, and the width of that hint in cells. */
-  bandAction?: "sign-in" | "retry";
-  bandActionWidth = 0;
   /** The search panel. The confirmation of End session and Project directory also uses it. */
   palette?: BoxRenderable;
   search?: InputRenderable;
@@ -704,7 +701,7 @@ export class App {
       truncate: true,
       selectable: false,
     });
-    // Each key hint is also a button: a click runs its action, also while a terminal view has the focus.
+    // The details key is also a button, as a click elsewhere on the band is.
     this.bandKeys = this.text(bandRow, "problem-keys", "", {
       fg: theme.muted,
       flexShrink: 0,
@@ -712,7 +709,7 @@ export class App {
       selectable: false,
       onMouseDown: (event: MouseEvent) => {
         event.stopPropagation();
-        this.clickBandKey(event.x - this.bandKeys.x);
+        this.toggleDetails();
       },
     });
     // The second row: what the failure means, and how old the last good read is.
@@ -1991,7 +1988,7 @@ export class App {
    * that does not leave room for the keys wraps, and the keys take the next line.
    */
   errorLine(failure: Failure, width: number): Span[][] {
-    const keys = "u retry · e details";
+    const keys = "e details";
     const title = `▲ ${failure.title}`;
     if (title.length + 2 + keys.length <= width)
       return [
@@ -2011,6 +2008,10 @@ export class App {
    * True when the failure shown offers a retry in the view of `source`: a failure of the whole
    * link in every view, a failure of one source only in the view that shows it.
    */
+  /** A retry that the current view offers: the footer hint and the quick key follow this. */
+  retryHint() {
+    return this.retryOffered(this.view === "health" ? "health" : "sessions");
+  }
   retryOffered(source: "sessions" | "health") {
     const error = this.currentError();
     if (!error) return false;
@@ -2223,18 +2224,8 @@ export class App {
         state,
         this.renderer.width - 2 * (this.renderer.width < 70 ? 1 : 2) - 2,
       )}`;
-      const action =
-        state.recovery === "retry"
-          ? "u retry"
-          : state.recovery === "sign-in"
-            ? signing
-              ? "l shows the sign-in"
-              : "l sign in"
-            : "";
-      this.bandAction =
-        action && state.recovery !== "none" ? state.recovery : undefined;
-      this.bandActionWidth = action.length;
-      const keys = `${action ? `${action} · ` : ""}${this.detailsOpen ? "e hides details" : "e details"}`;
+      // The keys that act (sign in, retry) are footer keys; the band keeps only its own details key.
+      const keys = this.detailsOpen ? "e hides details" : "e details";
       this.bandKeys.content = keys;
       this.bandKeys.width = keys.length;
       const lines = this.detailLines(
@@ -2295,20 +2286,6 @@ export class App {
     for (const source of Object.keys(this.logged))
       if (!failures.some((f) => f.source === source))
         delete this.logged[source];
-  }
-  /**
-   * A click at `column` of the band's key hints: the recovery hint (sign in or retry) runs its action;
-   * the rest opens or closes the details, as a click elsewhere on the band does.
-   */
-  clickBandKey(column: number) {
-    if (this.bandAction && column < this.bandActionWidth) {
-      // The sheet would cover the sign-in view; it does nothing when no sheet is open.
-      this.closeSheet();
-      if (this.bandAction === "sign-in") this.signIn();
-      else this.runAction("refresh");
-      return;
-    }
-    this.toggleDetails();
   }
   signingIn() {
     return !!this.signInShell && !this.signInShell.exited;
@@ -3839,7 +3816,7 @@ export class App {
     if (this.view === "health")
       return keyFirst([
         ...(this.signInExpired()
-          ? [hint("sign-in", "l", "sign in", 8, () => this.signIn())]
+          ? [hint("sign-in", "l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
           : this.retryOffered("health")
             ? [hint("retry", "u", "retry", 8, () => this.runAction("refresh"))]
             : []),
@@ -3853,6 +3830,11 @@ export class App {
       return {
         order: "label-first",
         hints: [
+          ...(this.signInExpired()
+            ? [hint("sign-in", "ctrl+k l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
+            : this.retryHint()
+              ? [hint("retry", "ctrl+k u", "retry", 8, () => this.runAction("refresh"))]
+              : []),
           ...(this.remoteInPane()
             ? [hint("detach", "ctrl+k d", "detach", 6, () => this.detachPane())]
             : []),
@@ -3868,7 +3850,7 @@ export class App {
       };
     return keyFirst([
       ...(this.signInExpired()
-        ? [hint("sign-in", "l", "sign in", 8, () => this.signIn())]
+        ? [hint("sign-in", "l", this.signingIn() ? "show sign-in" : "sign in", 8, () => this.signIn())]
         : this.retryOffered("sessions")
           ? [hint("retry", "u", "retry", 8, () => this.runAction("refresh"))]
           : []),
@@ -4644,7 +4626,8 @@ export class App {
     // A list whose projects are all closed has no rows but keeps its titles, so a click can open them.
     if (!rows.length && !tree.some((e) => e.kind === "project" && e.path)) {
       // The band or the line above names the cause. The list adds a key only when neither names
-      // one: not when its own line says `u retry`, and not for a `setup` failure, which has no key.
+      // one: not when its own line names a failure of the source (the footer has `u retry`), and not for
+      // a `setup` failure, which has no key.
       const key = this.signInExpired()
         ? "l signs in"
         : failed || this.currentError()?.recovery === "none"
@@ -5472,8 +5455,8 @@ export class App {
       : Math.min(56, this.renderer.width - 4);
   }
   /**
-   * The quick keys that apply now: Detach and Focus need a view in the pane, and the switch a
-   * second live view.
+   * The quick keys that apply now: Detach and Focus need a view in the pane, the switch a
+   * second live view, the sign-in an expired sign-in, and the retry a failure that a retry can fix.
    */
   quickKeys(): QuickKey[] {
     return QUICK_KEYS.filter((q) =>
@@ -5483,7 +5466,11 @@ export class App {
           ? !!this.shells[this.active]
           : q.id === "switch-view"
             ? !!this.previousView()
-            : true,
+            : q.id === "sign-in"
+              ? this.signInExpired()
+              : q.id === "refresh"
+                ? this.retryHint()
+                : true,
     );
   }
   runQuickKey(quick: QuickKey) {

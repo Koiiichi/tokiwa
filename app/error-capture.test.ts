@@ -23,7 +23,7 @@ for (const [width, height] of captureSizes) {
     for (const part of [
       "○ EC2 · signed out",
       "▲ AWS sign-in expired",
-      "l sign in · e details",
+      "e details",
       // The age stays whole at every width; a narrow band drops the first sentence.
       "Last synced",
       "· 41h ago.",
@@ -31,6 +31,8 @@ for (const [width, height] of captureSizes) {
       "◈ worker-b",
     ])
       expect(authWork).toContain(part);
+    // The keys that act live in the footer, not in the band.
+    expect(authWork).not.toContain("l sign in · e details");
     expect(
       authWork.split("\n").some((l) => l.trim() === "Workspace  Health"),
     ).toBe(true);
@@ -73,7 +75,7 @@ for (const [width, height] of captureSizes) {
     for (const part of [
       "○ EC2 · offline",
       "▲ AWS cannot be reached from this Mac",
-      "u retry · e details",
+      "e details",
       "Retrying every 30 s",
       "project-a · last known",
       "· 6m ago.",

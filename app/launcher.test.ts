@@ -17,6 +17,8 @@ function setup() {
     `#!/bin/bash
 case " $* " in
   *" sso "*) echo sso-login > "${marker}"; exit 1 ;;
+  # profile-a is an SSO profile.
+  *" configure get sso_session "*) echo org ;;
   *" sts "*) printf '%s\\n' "$FAKE_AWS_STDERR" >&2; exit 255 ;;
 esac
 exit 0

@@ -27,6 +27,9 @@ class TerminalCLI(unittest.TestCase):
 printf '%s\\n' "$*" >> "$HOME/calls"
 case "$*" in
  *sso\ login*) printf '%s\\n' "${BROWSER:-}" >> "$HOME/browsers"; touch "$HOME/logged-in" ;;
+ # A profile with an sso_session, unless the test names a profile without SSO, as a key profile is.
+ *configure\ get\ sso_session*) [ -z "${TEST_NOT_SSO:-}" ] || exit 1; echo work-session ;;
+ *configure\ get\ sso_start_url*) [ -n "${TEST_START_URL:-}" ] || exit 1; echo https://example.awsapps.com/start ;;
  *get-caller-identity*)
   if [ -n "${TEST_EXPIRED:-}" ] && [ ! -e "$HOME/logged-in" ]; then
    echo 'Error when retrieving token from sso: Token has expired and refresh failed' >&2; exit 255
@@ -1154,6 +1157,38 @@ esac
         calls = (self.home / 'calls').read_text().splitlines()
         self.assertEqual([c for c in calls if 'sso login' in c], ['sso login --profile work'])
         self.assertFalse(any('sts' in c or 'ssm' in c for c in calls), calls)
+
+    NOT_SSO = 'The AWS profile work does not use SSO, so it has no sign-in. Check its credentials, for example the program in its credential_process.'
+
+    def test_a_rejected_profile_without_sso_names_its_credentials_and_never_signs_in(self):
+        self.env.update(TEST_EXPIRED='1', TEST_NOT_SSO='1')
+        code, output, _ = self.run_cli_in_terminal('attach', 'backend')
+        self.assertNotEqual(code, 0)
+        self.assertIn(self.NOT_SSO.encode(), output.replace(b'\r\n', b' ').replace(b'\n', b' '))
+        self.assertNotIn('sso login', (self.home / 'calls').read_text())
+        result = self.run_cli('--snapshot')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(self.NOT_SSO, result.stderr)
+        self.assertNotIn('aws sso login', result.stderr)
+        # The app reads this category: no sign-in can fix the failure.
+        self.env['TOKIWA_ERROR_CATEGORY'] = '1'
+        result = self.run_cli('--snapshot')
+        self.assertEqual(result.stderr.strip().splitlines()[-1], 'tokiwa-error: credentials')
+
+    def test_a_profile_with_only_a_start_url_still_signs_in(self):
+        # An older SSO profile names sso_start_url and no sso_session.
+        self.env.update(TEST_EXPIRED='1', TEST_NOT_SSO='1', TEST_START_URL='1')
+        code, output, _ = self.run_cli_in_terminal('attach', 'backend')
+        self.assertEqual(code, 0, output)
+        calls = (self.home / 'calls').read_text().splitlines()
+        self.assertEqual(len([c for c in calls if c.startswith('sso login --profile work')]), 1, calls)
+
+    def test_login_refuses_a_profile_without_sso(self):
+        self.env['TEST_NOT_SSO'] = '1'
+        code, output, _ = self.run_cli_in_terminal('login')
+        self.assertNotEqual(code, 0)
+        self.assertIn(self.NOT_SSO.encode(), output.replace(b'\r\n', b' ').replace(b'\n', b' '))
+        self.assertNotIn('sso login', (self.home / 'calls').read_text())
 
     NOTE = 'the sign-in opens with TOKIWA_SIGN_IN_BROWSER'
     REFUSAL = 'TOKIWA_SIGN_IN_BROWSER must name an executable file. Its path cannot contain : or %.'

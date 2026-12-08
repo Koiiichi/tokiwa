@@ -13,7 +13,7 @@ The screen has a header, a problem band of two rows while the link fails, a navi
 ┌────────────────────────────────────────────────────────────────┐
 │ ◇ tokiwa  /  Workspace                      ○ EC2 · signed out │ header
 ├────────────────────────────────────────────────────────────────┤
-│ ▲ AWS sign-in expired                    l sign in · e details │ problem band
+│ ▲ AWS sign-in expired                                e details │ problem band
 │   Live status unavailable. Last synced 13:08 · 6m ago.         │
 │ Workspace  Health                                              │ navigation
 ├───────────────────────┬──────────────────┬─────────────────────┤
@@ -79,7 +79,7 @@ Session Manager carries no ICMP, so a try is a TCP connection. The app makes a t
 
 ### Problem band
 
-While a failure of the whole link is active, one band of two rows under the header names the problem. The band shows on every view. The first row is the title with its keys at the right. The second row is dim: what the failure means and the age of the last good read, for example `Nov 13 21:20 · 41h ago`. A time on another day carries its date, and an age from 48 hours counts days. When several failures are active, the band names the cause that explains the others: a setup problem first, then an expired sign-in, then a network failure, then a stopped workstation, then a workbench that is not ready.
+While a failure of the whole link is active, one band of two rows under the header names the problem. The band shows on every view. The first row is the title with `e details` at the right. The keys that act on the failure, `l` and `u`, are in the [footer](#footer). The second row is dim: what the failure means and the age of the last good read, for example `Nov 13 21:20 · 41h ago`. A time on another day carries its date, and an age from 48 hours counts days. When several failures are active, the band names the cause that explains the others: a setup problem first, then an expired sign-in, then a network failure, then a stopped workstation, then a workbench that is not ready.
 
 | First row | Second row | Cause | Key |
 | --- | --- | --- | --- |
@@ -87,13 +87,14 @@ While a failure of the whole link is active, one band of two rows under the head
 | `▲ AWS cannot be reached from this Mac`, `▲ An AWS request failed`, `▲ An AWS request did not finish` | `Showing the last known state from {when}. Retrying every 30 s.` | The launcher reported a network failure in its AWS access check, a read took longer than 90 seconds while the Mac was awake, a request failed after the access check passed, or the workbench check ended with a status other than Failed. The workstation state is unknown. | `u` retries. |
 | `▲ The workstation is stopped` | `Start it in AWS, then press u. Last synced {when}.` | The launcher found the host in another state than running, for example `stopped`. | `u` retries. |
 | `▲ The workbench server is not ready` | `Tokiwa retries every 30 s. Last synced {when}.` | The workbench check on the host returned Failed. | `u` retries. |
+| `▲ AWS credentials rejected` (critical tone) | `AWS rejected the credentials of a profile that does not use SSO, so no sign-in can fix it. Fix it outside the app: check the credentials of the profile.` | The launcher reported `tokiwa-error: credentials`: the host settings profile has neither `sso_session` nor `sso_start_url`, for example a profile whose `credential_process` reads a stored key, and AWS rejected its credentials. | Only `e`. No sign-in key shows. |
 | `▲ The launcher is not installed`, `▲ The launcher is older than the app`, `▲ The host settings need a fix` (critical tone) | The explanation of the failure, with the fix. | The launcher is missing or too old for the app, or the host settings file is wrong. | Only `e`. |
 
 `{when}` is the time of the newest good read of any source with its age. When no read has worked yet, the second row says `Nothing was read yet.` in its place.
 
-A read that failed for its own reason has no band. One amber line sits at the top of the view of that source: `▲ Sessions read failed: <first line>` at the top of the session list, and `▲ Health read failed: <first line>` at the top of Health, each with `u retry · e details` at the right. The first line is the first line of output, without the launcher prefix and without shell warnings about a removed folder. While the band shows, these lines do not show. A failed Spend read stays in the Spend rows.
+A read that failed for its own reason has no band. One amber line sits at the top of the view of that source: `▲ Sessions read failed: <first line>` at the top of the session list, and `▲ Health read failed: <first line>` at the top of Health, each with `e details` at the right; `u retry` is in the footer. The first line is the first line of output, without the launcher prefix and without shell warnings about a removed folder. While the band shows, these lines do not show. A failed Spend read stays in the Spend rows.
 
-Each key hint at the right of the band is also a button. A click on `l sign in` signs in, and a click on `u retry` reads again, also while a terminal view has the keyboard. A click on `e details` opens or closes the details box.
+`e details` at the right of the band is also a button: a click opens or closes the details box. The footer shows `l sign in` or `u retry` while the failure applies, and a click on either runs it. While a terminal view has the keyboard, a plain `l` or `u` reaches the terminal, so the footer offers `sign in ctrl+k l` or `retry ctrl+k u` in their place. While the sign-in runs, the footer says `show sign-in`.
 
 `e`, or a click elsewhere on the band, opens one details box under it; `e` closes it. For a failure of one source, the box opens under the header with no band row. The box holds, in this order:
 
@@ -151,7 +152,7 @@ When the list is empty, it says why:
 | --- | --- |
 | `Reading sessions…` | The first read has not ended. |
 | `No sessions on EC2` | The read succeeded and the host has no sessions. |
-| `No sessions read` | The read failed. The problem band, or the line at the top of the list, names the cause. The list adds `l signs in` after an expired sign-in, or `u reads them again` after another failure of the whole link. It adds no key when its own line says `u retry`, or when the failure is a setup failure. |
+| `No sessions read` | The read failed. The problem band, or the line at the top of the list, names the cause. The list adds `l signs in` after an expired sign-in, or `u reads them again` after another failure of the whole link. It adds no key when its own line names a failure of the source (the footer has `u retry`), or when the failure is a setup failure. |
 
 When a read fails and the list holds an earlier read, the list keeps it. The problem band, or the line at the top of the list, names the failure. While the list shows an old read, each top-level project title whose rows come from that read ends with `· last known` in the dim tone. A read in progress hides the mark only when the data is old by age; after a failed read the mark stays until a read succeeds. The local group never does.
 
@@ -179,7 +180,7 @@ The footer is one line of controls for the current context, with a message at it
 
 | Context | Footer |
 | --- | --- |
-| A terminal has the keyboard | `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
+| A terminal has the keyboard | `sign in ctrl+k l` or `retry ctrl+k u`, then `detach ctrl+k d · switch ctrl+k tab · focus ctrl+k z · sessions ctrl+k w · shortcuts ctrl+k ?` (`sign in` only while the AWS sign-in has expired, `retry` only while the Workspace view offers `u retry`; `detach` only for a remote session; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list has the keyboard | `↑↓ select · enter attach · esc terminal · ctrl+k tab switch · z focus · ? shortcuts · q quit` (`esc terminal` and `z focus` only with a view open; `d detach` when the selected row has a view of a remote session, else `ctrl+k d detach NAME` for the remote session in the pane; `switch` only with a second live view; it leaves the line first when the line is tight, before another control loses its key and before a notice or a row's guide shortens) |
 | The list is empty | `u refresh · t temp shell · ? shortcuts · q quit` |
 | Health | `↑↓ scroll · w sessions · ? shortcuts` (`↑↓ scroll` only when the view does not fit) |
@@ -238,6 +239,8 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | `ctrl+k z` | **Focus**: a quick key of the search. |
 | `ctrl+k w` | **Sessions**: a quick key of the search. |
 | `ctrl+k tab` | **Switch view**: show the view that was in the pane before the current one, with the keyboard in it. A second press returns. A quick key of the search. |
+| `ctrl+k l` | **Sign in to AWS**: a quick key of the search, while the AWS sign-in has expired. |
+| `ctrl+k u` | **Refresh and retry**: a quick key of the search, while the footer of the current view offers `u retry`. |
 | `ctrl+k ?` | **Shortcuts**: a quick key of the search. |
 | `n` | **Shell here**: open a second shell beside the active view, in the folder of the session. |
 | `]` | **Other pane**: move the keyboard to the other of two views. |
@@ -271,7 +274,7 @@ The Session keys act on the selected row while the list has the keyboard, and on
 | --- | --- | --- |
 | `Workspace` or `Health` in the navigation row | Click | Show that view and close the sheet. From Health, `Workspace` returns to the terminal that had the keyboard when Health opened, as `w` does. Otherwise `Workspace` gives the keyboard to the list. |
 | Header status | Pointer over | Show the connection card. |
-| `l sign in` or `u retry` in the problem band | Click | Sign in, or read again. It works also while a terminal view has the keyboard. |
+| `l sign in`, `u retry`, `sign in ctrl+k l` or `retry ctrl+k u` in the footer | Click | Sign in, or read again. While a terminal view has the keyboard, the footer shows the `ctrl+k` forms. |
 | Problem band elsewhere | Click | Open or close the details box. |
 | Session row | Click | Attach the session on release, or bring its view forward. |
 | Session row of a remote session | Second press within 400 ms | Ask for a new name for the session. |
@@ -310,6 +313,8 @@ On an empty input, the first keystroke runs a quick key at once. Any other first
 | `z` | Focus | A view is open. |
 | `w` | Sessions | Always. |
 | `tab` | Switch view | Two or more views are open and their process runs. |
+| `l` | Sign in | The AWS sign-in has expired. At other times `l` starts a search. |
+| `u` | Retry | The footer of the current view offers `u retry`. At other times `u` starts a search. |
 | `?` | Shortcuts | Always. |
 
 Ctrl, Alt, Meta and Shift never run a quick key. `?` is the one exception for Shift. Tab is no search text, so `tab` takes no letter from the search.

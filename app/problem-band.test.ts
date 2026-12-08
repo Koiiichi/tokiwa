@@ -6,6 +6,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { readFileSync } from "node:fs";
 import { RGBA } from "@opentui/core";
 import { App, theme } from "./app";
+import { KEYMAP } from "./shortcuts";
 import { BackendClient, LauncherError } from "./backend";
 import { fixtureSpend } from "./health-fixture";
 import { fixtureSample } from "./health-fixture";
@@ -72,7 +73,7 @@ const AUTH_TEXT =
   "Tokiwa: AWS authentication failed. Run aws sso login --profile profile-a.";
 /** A launcher failure with the category line that a current launcher gives. */
 const launcherFailure =
-  (stderr: string, category?: "auth" | "unreachable") => (args: string[]) =>
+  (stderr: string, category?: "auth" | "unreachable" | "credentials") => (args: string[]) =>
     new LauncherError(
       `Launcher ${args[0]} exited 1: ${stderr}`,
       args[0],
@@ -90,7 +91,10 @@ test("a failed read shows one band under the header, with the cause and its key,
     const lines = frame.split("\n");
     // The header, its rule, then the band.
     expect(lines[2]).toContain("▲ AWS sign-in expired");
-    expect(lines[2]).toContain("l sign in · e details");
+    expect(lines[2].trimEnd().endsWith("e details")).toBe(true);
+    // The sign-in key is a footer key only.
+    expect(lines[2]).not.toContain("l sign in");
+    expect(lines.at(-2)! + lines.at(-1)!).toContain("l sign in");
     expect(frame).not.toContain("getcwd");
     expect(frame).not.toContain("Tokiwa: AWS authentication failed");
     expect(frame).not.toContain("Last read failed");
@@ -158,7 +162,8 @@ test("another failure names its first meaningful line at the top of the list and
     // The split list is narrow: the title wraps and the keys take the next line.
     expect(frame).toContain("▲ Sessions read failed: ssh:");
     expect(frame).toContain("unexpected reply");
-    expect(frame).toContain("u retry · e details");
+    expect(frame).toContain("e details");
+    expect(frame).not.toContain("u retry · e details");
     // A component failure never changes the header.
     expect(headerLine(frame)).not.toContain("offline");
     // The sign-in key does nothing when the sign-in is not the cause.
@@ -264,6 +269,81 @@ test("the details name the AWS profile and the sign-in command", async () => {
     if (before === undefined) delete process.env.TOKIWA_HOST_CONFIG;
     else process.env.TOKIWA_HOST_CONFIG = before;
     rmSync(folder, { recursive: true, force: true });
+    await close(t, app);
+  }
+});
+
+test("rejected credentials of a profile without SSO offer no sign-in", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = launcherFailure(
+      "Tokiwa: The AWS profile key-profile does not use SSO, so it has no sign-in. Check its credentials, for example the program in its credential_process.",
+      "credentials",
+    );
+    await app.refreshSessions();
+    await t.renderOnce();
+    const lines = t.captureCharFrame().split("\n");
+    expect(lines[2]).toContain("▲ AWS credentials rejected");
+    expect(lines.join("\n")).not.toContain("sign in");
+    expect(app.signInExpired()).toBe(false);
+    expect(app.quickKeys().map((q) => q.id)).not.toContain("sign-in");
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("while a terminal view has the focus, the footer offers ctrl+k u, and a click on it reads again", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = (args) =>
+      new LauncherError("The launcher exceeded 90 seconds.", args[0], "timeout", null, "");
+    await app.refreshSessions();
+    app.startShell("shell-0");
+    app.focusPaneOf("shell-0");
+    await pause();
+    await t.renderOnce();
+    const rows = t.captureCharFrame().split("\n");
+    const y = rows.findLastIndex((row) => row.includes("retry ctrl+k u"));
+    expect(y).toBeGreaterThan(rows.length - 4);
+    expect(app.quickKeys().map((q) => q.id)).toContain("refresh");
+    const before = state.commands.length;
+    await t.mockMouse.click(rows[y].indexOf("retry ctrl+k u") + 2, y);
+    await until(() => state.commands.length > before);
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("the sheet row of ctrl+k u runs the retry", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = (args) =>
+      new LauncherError("The launcher exceeded 90 seconds.", args[0], "timeout", null, "");
+    await app.refreshSessions();
+    await t.renderOnce();
+    const row = KEYMAP.find((b) => b.key === "ctrl+k u")!;
+    expect(app.sheetAction(row.id)).toBe("refresh");
+  } finally {
+    await close(t, app);
+  }
+});
+
+test("u is a quick key only in the view whose footer offers the retry", async () => {
+  const { t, app, state } = await open(undefined);
+  try {
+    state.error = (args) =>
+      args[0] === "health" ? new Error("The health response is invalid.") : undefined;
+    await app.refreshSessions();
+    await app.sampleHealth();
+    clearTimeout(app.sampleTimer);
+    await t.renderOnce();
+    // Only Health failed: the Workspace footer has no retry, so neither has the search.
+    expect(app.quickKeys().map((q) => q.id)).not.toContain("refresh");
+    app.show("health");
+    await pause();
+    await t.renderOnce();
+    expect(app.quickKeys().map((q) => q.id)).toContain("refresh");
+  } finally {
     await close(t, app);
   }
 });
@@ -391,7 +471,8 @@ test("a failed read shows a two-row band with the age of the last good read", as
     const frame = t.captureCharFrame();
     const lines = frame.split("\n");
     expect(lines[2]).toContain("▲ AWS sign-in expired");
-    expect(lines[2].trimEnd().endsWith("l sign in · e details")).toBe(true);
+    expect(lines[2].trimEnd().endsWith("e details")).toBe(true);
+    expect(lines[2]).not.toContain("l sign in");
     expect(lines[3].trim()).toBe(
       "Live status unavailable. Last synced Nov 13 21:20 · 41h ago.",
     );
@@ -429,7 +510,8 @@ test("a component failure leaves the header connected and shows no band", async 
     expect(first.trimStart()).toStartWith(
       "▲ Health read failed: the health response is invalid",
     );
-    expect(first.trimEnd().endsWith("u retry · e details")).toBe(true);
+    expect(first.trimEnd().endsWith("e details")).toBe(true);
+    expect(first).not.toContain("u retry");
     expect(headerLine(lines.join("\n"))).toContain("● EC2");
     expect(lines.at(-2)! + lines.at(-1)!).toContain("u retry · ");
   } finally {
@@ -759,7 +841,7 @@ test("an empty list does not repeat a recovery path that another line names", as
   );
   try {
     const frame = component.t.captureCharFrame();
-    expect(frame).toContain("u retry · e details");
+    expect(frame).toContain("e details");
     expect(frame).toContain("No sessions read");
     expect(frame).not.toContain("u reads them again");
   } finally {
@@ -1021,7 +1103,7 @@ test("the focus strip draws the needs-you glyph amber while live and dim when st
   }
 });
 
-test("a click on the retry hint of the band reads again", async () => {
+test("the band offers no retry key, and a click on the footer's retry reads again", async () => {
   const { t, app, state } = await open(undefined);
   try {
     state.error = (args) =>
@@ -1029,8 +1111,9 @@ test("a click on the retry hint of the band reads again", async () => {
     await app.refreshSessions();
     await t.renderOnce();
     const rows = t.captureCharFrame().split("\n");
-    const y = rows.findIndex((row) => row.includes("▲") && row.includes("u retry"));
-    expect(y).toBeGreaterThanOrEqual(0);
+    expect(rows.some((row) => row.includes("▲") && row.includes("u retry"))).toBe(false);
+    const y = rows.findLastIndex((row) => row.includes("u retry"));
+    expect(y).toBeGreaterThan(rows.length - 4);
     const before = state.commands.length;
     await t.mockMouse.click(rows[y].indexOf("u retry") + 2, y);
     await until(() => state.commands.length > before);
